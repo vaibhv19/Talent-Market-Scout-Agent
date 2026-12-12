@@ -3,41 +3,50 @@
 from __future__ import annotations
 
 from collections import deque
+from uuid import uuid4
 
+from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from talent_scout.graph import (
     WORKFLOW_NODE_NAMES,
     build_graph,
+    build_thread_config,
     compile_graph,
-    graph,
 )
 from talent_scout.schemas import create_initial_state
 
 
-def _trace_nodes(compiled: CompiledStateGraph, initial_state: dict[str, object]) -> tuple[list[str], dict[str, object]]:
-    """Run ``compiled.stream`` offline and return executed node order plus final state."""
+def _trace_nodes(
+    initial_state: dict[str, object],
+) -> tuple[list[str], dict[str, object]]:
+    """Run ``stream`` and ``invoke`` offline with isolated MemorySaver thread IDs."""
+    compiled = compile_graph()
+    stream_cfg = build_thread_config(f"stub-stream-{uuid4().hex}")
+    invoke_cfg = build_thread_config(f"stub-invoke-{uuid4().hex}")
+
     executed_nodes: list[str] = []
-    for chunk in compiled.stream(initial_state):
+    for chunk in compiled.stream(initial_state, config=stream_cfg):
         executed_nodes.extend(chunk.keys())
-    final_state = compiled.invoke(initial_state)
+    final_state = compiled.invoke(initial_state, config=invoke_cfg)
     return executed_nodes, final_state
 
 
-def test_graph_construction_compilation_and_no_checkpointer() -> None:
+def test_graph_construction_compilation_and_checkpointer() -> None:
     builder = build_graph()
     assert isinstance(builder, StateGraph)
 
+    uncheckpointed = builder.compile()
+    assert uncheckpointed.checkpointer is None
+
     compiled = compile_graph()
     assert isinstance(compiled, CompiledStateGraph)
-    assert isinstance(graph, CompiledStateGraph)
-    assert compiled.checkpointer is None
-    assert graph.checkpointer is None
+    assert isinstance(compiled.checkpointer, MemorySaver)
 
 
 def test_graph_topology_reachability_and_valid_edges() -> None:
-    drawable = graph.get_graph()
+    drawable = compile_graph().get_graph()
     registered = set(drawable.nodes.keys())
     expected_nodes = set(WORKFLOW_NODE_NAMES) | {START, END}
     assert registered == expected_nodes
@@ -85,7 +94,7 @@ def test_default_initial_state_executes_bounded_broadening_to_degraded_zero() ->
             "currency": "INR",
         }
     )
-    executed_nodes, final_state = _trace_nodes(graph, initial)
+    executed_nodes, final_state = _trace_nodes(initial)
 
     assert executed_nodes == [
         "request_intake",
@@ -131,7 +140,7 @@ def test_clear_sufficient_path_skips_clarification_and_broadening() -> None:
             "filtered_postings": sample_postings,
         }
     )
-    executed_nodes, final_state = _trace_nodes(graph, initial)
+    executed_nodes, final_state = _trace_nodes(initial)
 
     assert executed_nodes == [
         "request_intake",
@@ -165,7 +174,7 @@ def test_sparse_degraded_and_batch_mode_flag_paths() -> None:
             "filtered_postings": [{"posting_id": "201", "title": "ML Engineer"}],
         }
     )
-    sparse_nodes, sparse_final = _trace_nodes(graph, sparse_initial)
+    sparse_nodes, sparse_final = _trace_nodes(sparse_initial)
     assert sparse_nodes == [
         "request_intake",
         "clarity_evaluator",
@@ -191,7 +200,7 @@ def test_sparse_degraded_and_batch_mode_flag_paths() -> None:
             "filtered_postings": many_postings,
         }
     )
-    _, batch_final = _trace_nodes(graph, batch_initial)
+    _, batch_final = _trace_nodes(batch_initial)
     assert batch_final["batch_mode_required"] is True
     assert len(batch_final["filtered_postings"]) == 205
 
@@ -207,7 +216,7 @@ def test_optional_plan_approval_and_fatal_error_routes() -> None:
             "is_sufficient_postings": True,
         }
     )
-    approved_nodes, approved_final = _trace_nodes(graph, approved_initial)
+    approved_nodes, approved_final = _trace_nodes(approved_initial)
     assert "search_approval" in approved_nodes
     assert approved_final["run_status"] == "completed"
 
@@ -220,7 +229,7 @@ def test_optional_plan_approval_and_fatal_error_routes() -> None:
             "plan_approved": False,
         }
     )
-    rejected_nodes, rejected_final = _trace_nodes(graph, rejected_initial)
+    rejected_nodes, rejected_final = _trace_nodes(rejected_initial)
     assert rejected_nodes == [
         "request_intake",
         "clarity_evaluator",
@@ -237,7 +246,7 @@ def test_optional_plan_approval_and_fatal_error_routes() -> None:
             "is_fatal_error": True,
         }
     )
-    fatal_nodes, fatal_final = _trace_nodes(graph, fatal_initial)
+    fatal_nodes, fatal_final = _trace_nodes(fatal_initial)
     assert fatal_nodes == [
         "request_intake",
         "clarity_evaluator",
@@ -247,7 +256,8 @@ def test_optional_plan_approval_and_fatal_error_routes() -> None:
 
 
 def test_deterministic_repeated_execution_produces_identical_outputs() -> None:
-    run_one = graph.invoke(
+    compiled = compile_graph()
+    run_one = compiled.invoke(
         create_initial_state(
             {
                 "role": "Engineer",
@@ -257,9 +267,10 @@ def test_deterministic_repeated_execution_produces_identical_outputs() -> None:
                     {"event_id": "seed_1", "stage": "test", "message": "seeded note"}
                 ],
             }
-        )
+        ),
+        config=build_thread_config("det-run-1"),
     )
-    run_two = graph.invoke(
+    run_two = compiled.invoke(
         create_initial_state(
             {
                 "role": "Engineer",
@@ -269,7 +280,8 @@ def test_deterministic_repeated_execution_produces_identical_outputs() -> None:
                     {"event_id": "seed_1", "stage": "test", "message": "seeded note"}
                 ],
             }
-        )
+        ),
+        config=build_thread_config("det-run-2"),
     )
     assert run_one == run_two
     assert run_one["warnings"] == ["existing warning"]

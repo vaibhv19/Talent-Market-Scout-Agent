@@ -1,17 +1,22 @@
-"""LangGraph workflow topology with offline stub nodes for Talent Market Scout (Task 28).
+"""LangGraph workflow topology, MemorySaver checkpointing, and thread execution (Tasks 28-29).
 
 Implements the end-to-end ``StateGraph`` topology specified in ``docs/ARCHITECTURE.md``
-and ``docs/APP_FLOW.md`` using lightweight, deterministic, offline stub nodes over
-``AgentState``. No ``MemorySaver`` checkpointing (Task 29), intake validation (Task 30),
-LLM calls, or Adzuna API requests occur here.
+and ``docs/APP_FLOW.md`` over ``AgentState`` with ``MemorySaver`` checkpointing and
+validated ``thread_id`` configuration. No intake validation (Task 30), LLM calls,
+or Adzuna API requests occur here.
 """
 
 from __future__ import annotations
 
-from typing import Literal
+from collections.abc import Mapping
+from typing import Literal, cast
 
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Command, StateSnapshot
 
 from talent_scout.schemas.state import AgentState
 
@@ -30,9 +35,23 @@ WORKFLOW_NODE_NAMES: tuple[str, ...] = (
     "report_renderer",
 )
 
+_FORBIDDEN_CONFIG_KEYS: frozenset[str] = frozenset(
+    {
+        "adzuna_app_id",
+        "adzuna_app_key",
+        "gemini_api_key",
+        "api_key",
+        "app_id",
+        "app_key",
+        "secret",
+        "password",
+        "token",
+    }
+)
+
 
 # ---------------------------------------------------------------------------
-# Lightweight Deterministic Stub Nodes
+# Lightweight Deterministic Stub Nodes (Task 28)
 # ---------------------------------------------------------------------------
 
 
@@ -191,7 +210,7 @@ def route_after_post_filter(
 
 
 # ---------------------------------------------------------------------------
-# Graph Factory & Compiled Interface
+# Graph Factory, Compilation & Thread-Scoped Execution (Tasks 28-29)
 # ---------------------------------------------------------------------------
 
 
@@ -266,9 +285,114 @@ def build_graph() -> StateGraph[AgentState]:
     return builder
 
 
-def compile_graph() -> CompiledStateGraph:
-    """Compile the stub ``StateGraph`` without checkpointing (Task 28)."""
-    return build_graph().compile()
+def compile_graph(checkpointer: BaseCheckpointSaver | None = None) -> CompiledStateGraph:
+    """Compile the ``StateGraph`` with an active ``MemorySaver`` checkpointer.
+
+    When ``checkpointer`` is omitted, creates a fresh ``MemorySaver()`` instance scoped
+    to the returned compiled graph so unrelated callers never share global state.
+    """
+    active_checkpointer = checkpointer if checkpointer is not None else MemorySaver()
+    return build_graph().compile(checkpointer=active_checkpointer)
 
 
-graph: CompiledStateGraph = compile_graph()
+def build_thread_config(thread_id: str) -> RunnableConfig:
+    """Validate a non-empty ``thread_id`` and return LangGraph ``RunnableConfig``."""
+    if not isinstance(thread_id, str):
+        raise TypeError(f"thread_id must be a non-empty string, got {type(thread_id).__name__}.")
+    cleaned = thread_id.strip()
+    if not cleaned:
+        raise ValueError("thread_id must be a non-empty string.")
+    return cast(RunnableConfig, {"configurable": {"thread_id": cleaned}})
+
+
+def validate_thread_config(config: RunnableConfig | Mapping[str, object] | None) -> RunnableConfig:
+    """Validate that ``config`` supplies a non-empty ``configurable.thread_id`` and no secrets."""
+    if config is None or not isinstance(config, Mapping):
+        raise ValueError("RunnableConfig containing 'configurable.thread_id' is required.")
+
+    raw_configurable = config.get("configurable")
+    if not isinstance(raw_configurable, Mapping):
+        raise ValueError("RunnableConfig must include a 'configurable' mapping with 'thread_id'.")
+
+    for key in raw_configurable:
+        if isinstance(key, str) and key.strip().lower() in _FORBIDDEN_CONFIG_KEYS:
+            raise ValueError(
+                f"Credential or secret key {key!r} must not be stored in checkpoint configurable."
+            )
+
+    raw_thread_id = raw_configurable.get("thread_id")
+    if not isinstance(raw_thread_id, str) or not raw_thread_id.strip():
+        raise ValueError("RunnableConfig 'configurable.thread_id' must be a non-empty string.")
+
+    normalized_configurable = dict(raw_configurable)
+    normalized_configurable["thread_id"] = raw_thread_id.strip()
+    normalized_config = dict(config)
+    normalized_config["configurable"] = normalized_configurable
+    return cast(RunnableConfig, normalized_config)
+
+
+def _resolve_thread_config(
+    *,
+    thread_id: str | None = None,
+    config: RunnableConfig | Mapping[str, object] | None = None,
+) -> RunnableConfig:
+    """Resolve and validate a consistent thread-scoped ``RunnableConfig``."""
+    if thread_id is None and config is None:
+        raise ValueError("Either 'thread_id' or 'config' with 'configurable.thread_id' is required.")
+
+    if thread_id is not None and config is not None:
+        from_id = build_thread_config(thread_id)
+        from_cfg = validate_thread_config(config)
+        if from_id["configurable"]["thread_id"] != from_cfg["configurable"]["thread_id"]:
+            raise ValueError("Provided 'thread_id' conflicts with 'config.configurable.thread_id'.")
+        return from_cfg
+
+    if thread_id is not None:
+        return build_thread_config(thread_id)
+    return validate_thread_config(config)
+
+
+def _require_checkpointer(compiled_graph: CompiledStateGraph) -> None:
+    """Ensure ``compiled_graph`` has an active checkpointer for thread-scoped operations."""
+    if compiled_graph.checkpointer is None:
+        raise ValueError(
+            "Compiled graph must have an active checkpointer for thread-scoped execution."
+        )
+
+
+def invoke_with_thread(
+    compiled_graph: CompiledStateGraph,
+    state_input: AgentState | Mapping[str, object] | Command | None,
+    *,
+    thread_id: str | None = None,
+    config: RunnableConfig | Mapping[str, object] | None = None,
+) -> AgentState:
+    """Execute or resume ``compiled_graph`` under a validated ``thread_id`` checkpoint."""
+    _require_checkpointer(compiled_graph)
+    resolved_config = _resolve_thread_config(thread_id=thread_id, config=config)
+    result = compiled_graph.invoke(state_input, config=resolved_config)
+    return cast(AgentState, result)
+
+
+def get_thread_state(
+    compiled_graph: CompiledStateGraph,
+    *,
+    thread_id: str | None = None,
+    config: RunnableConfig | Mapping[str, object] | None = None,
+) -> StateSnapshot:
+    """Retrieve the latest checkpoint ``StateSnapshot`` for a validated ``thread_id``."""
+    _require_checkpointer(compiled_graph)
+    resolved_config = _resolve_thread_config(thread_id=thread_id, config=config)
+    return compiled_graph.get_state(resolved_config)
+
+
+def get_thread_history(
+    compiled_graph: CompiledStateGraph,
+    *,
+    thread_id: str | None = None,
+    config: RunnableConfig | Mapping[str, object] | None = None,
+) -> list[StateSnapshot]:
+    """Retrieve the ordered checkpoint history snapshots for a validated ``thread_id``."""
+    _require_checkpointer(compiled_graph)
+    resolved_config = _resolve_thread_config(thread_id=thread_id, config=config)
+    return list(compiled_graph.get_state_history(resolved_config))
