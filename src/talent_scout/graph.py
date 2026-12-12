@@ -8,7 +8,7 @@ or Adzuna API requests occur here.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Literal, cast
 
 from langchain_core.runnables import RunnableConfig
@@ -18,6 +18,11 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, StateSnapshot
 
+from talent_scout.nodes.clarification import (
+    clarification_node,
+    normalize_clarification_resume_payload,
+)
+from talent_scout.nodes.clarity_evaluator import clarity_evaluator_node
 from talent_scout.nodes.request_intake import request_intake_node
 from talent_scout.schemas.state import AgentState
 
@@ -52,26 +57,8 @@ _FORBIDDEN_CONFIG_KEYS: frozenset[str] = frozenset(
 
 
 # ---------------------------------------------------------------------------
-# Lightweight Deterministic Stub Nodes (Task 28; request_intake wired in Task 30)
+# Lightweight Deterministic Stub Nodes (Task 28; intake/clarity/clarify Tasks 30-33)
 # ---------------------------------------------------------------------------
-
-
-def clarity_evaluator_stub(state: AgentState) -> dict[str, object]:
-    """Stub for ``clarity_evaluator`` (Task 31): preserves existing clarity flags and scope."""
-    updates: dict[str, object] = {"current_stage": "clarity_evaluator"}
-    if state["is_request_clear"]:
-        updates["effective_role"] = state["effective_role"] or state["role"]
-        updates["effective_location"] = state["effective_location"] or state["location"]
-    return updates
-
-
-def clarification_stub(state: AgentState) -> dict[str, object]:
-    """Stub for ``clarification`` (Tasks 33-35): passes through without interrupt logic."""
-    return {
-        "current_stage": "clarification",
-        "effective_role": state["effective_role"] or state["role"],
-        "effective_location": state["effective_location"] or state["location"],
-    }
 
 
 def search_planner_stub(state: AgentState) -> dict[str, object]:
@@ -163,9 +150,56 @@ def route_after_intake(state: AgentState) -> Literal["__end__", "clarity_evaluat
     return "clarity_evaluator"
 
 
-def route_after_clarity(state: AgentState) -> Literal["search_planner", "clarification"]:
-    """Route clear requests directly to planning and ambiguous requests to clarification."""
-    return "search_planner" if state["is_request_clear"] else "clarification"
+def route_after_clarity(
+    state: AgentState,
+) -> Literal["__end__", "search_planner", "clarification"]:
+    """Route clear requests to ``search_planner``, ambiguous to ``clarification``, or ``END``.
+
+    Reads the clarity verdict already stored in ``AgentState`` and validates against
+    missing, non-boolean, or contradictory clarity fields without calling external services.
+    """
+    if not isinstance(state, Mapping):
+        raise TypeError(f"AgentState must be a mapping, got {type(state).__name__}.")
+
+    if state.get("is_fatal_error") is True:
+        return END
+
+    if "is_request_clear" not in state or state["is_request_clear"] is None:
+        raise ValueError("Missing clarity verdict ('is_request_clear') in AgentState.")
+
+    is_clear = state["is_request_clear"]
+    if not isinstance(is_clear, bool):
+        raise TypeError(
+            f"Invalid 'is_request_clear' in AgentState: expected bool, got {type(is_clear).__name__}."
+        )
+
+    questions = state.get("clarification_questions", [])
+    if not isinstance(questions, Sequence) or isinstance(questions, (str, bytes)):
+        raise TypeError(
+            "Invalid 'clarification_questions' in AgentState: expected a sequence of strings."
+        )
+    for question in questions:
+        if not isinstance(question, str) or not question.strip():
+            raise ValueError(
+                "Invalid 'clarification_questions' in AgentState: entries must be non-empty strings."
+            )
+
+    if is_clear:
+        if len(questions) > 0:
+            raise ValueError(
+                "Contradictory clarity state: 'is_request_clear=True' cannot carry clarification_questions."
+            )
+        return "search_planner"
+
+    if len(questions) > 3:
+        raise ValueError(
+            "Invalid clarity state: 'clarification_questions' cannot exceed 3 items."
+        )
+    if state.get("current_stage") == "clarity_evaluator" and len(questions) == 0:
+        raise ValueError(
+            "Invalid clarity state: ambiguous verdict from 'clarity_evaluator' requires 1-3 questions."
+        )
+    return "clarification"
 
 
 def route_after_search_planner(
@@ -216,8 +250,8 @@ def build_graph() -> StateGraph[AgentState]:
     builder: StateGraph[AgentState] = StateGraph(AgentState)
 
     builder.add_node("request_intake", request_intake_node)
-    builder.add_node("clarity_evaluator", clarity_evaluator_stub)
-    builder.add_node("clarification", clarification_stub)
+    builder.add_node("clarity_evaluator", clarity_evaluator_node)
+    builder.add_node("clarification", clarification_node)
     builder.add_node("search_planner", search_planner_stub)
     builder.add_node("search_approval", search_approval_stub)
     builder.add_node("job_fetcher", job_fetcher_stub)
@@ -241,6 +275,7 @@ def build_graph() -> StateGraph[AgentState]:
         "clarity_evaluator",
         route_after_clarity,
         {
+            END: END,
             "search_planner": "search_planner",
             "clarification": "clarification",
         },
@@ -400,3 +435,29 @@ def get_thread_history(
     _require_checkpointer(compiled_graph)
     resolved_config = _resolve_thread_config(thread_id=thread_id, config=config)
     return list(compiled_graph.get_state_history(resolved_config))
+
+
+def resume_clarification(
+    compiled_graph: CompiledStateGraph,
+    answers: Mapping[object, object] | Sequence[object],
+    *,
+    thread_id: str | None = None,
+    config: RunnableConfig | Mapping[str, object] | None = None,
+) -> AgentState:
+    """Resume an interrupted clarification checkpoint via ``Command(resume=...)``.
+
+    Requires an active checkpointer, a valid ``thread_id`` paused at ``clarification``,
+    and complete non-blank answers for every asked clarification question.
+    """
+    _require_checkpointer(compiled_graph)
+    resolved_config = _resolve_thread_config(thread_id=thread_id, config=config)
+    snapshot = compiled_graph.get_state(resolved_config)
+    if not snapshot.values or "clarification" not in snapshot.next:
+        raise ValueError(
+            "Cannot resume clarification: thread is not currently paused at 'clarification'."
+        )
+
+    questions = snapshot.values.get("clarification_questions", ())
+    normalized_answers = normalize_clarification_resume_payload(answers, questions)
+    result = compiled_graph.invoke(Command(resume=normalized_answers), config=resolved_config)
+    return cast(AgentState, result)

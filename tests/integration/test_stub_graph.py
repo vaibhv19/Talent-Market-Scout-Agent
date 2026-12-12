@@ -100,7 +100,6 @@ def test_default_initial_state_executes_bounded_broadening_to_degraded_zero() ->
     assert executed_nodes == [
         "request_intake",
         "clarity_evaluator",
-        "clarification",
         "search_planner",
         "job_fetcher",
         "post_filter",
@@ -258,8 +257,9 @@ def test_deterministic_repeated_execution_produces_identical_outputs() -> None:
     run_one = compiled.invoke(
         create_initial_state(
             {
-                "role": "Engineer",
-                "location": "Texas",
+                "role": "Data Analyst",
+                "location": "Bangalore",
+                "is_sufficient_postings": True,
                 "started_at": "2026-12-13T00:00:00+00:00",
                 "warnings": ["existing warning"],
                 "run_notes": [
@@ -272,8 +272,9 @@ def test_deterministic_repeated_execution_produces_identical_outputs() -> None:
     run_two = compiled.invoke(
         create_initial_state(
             {
-                "role": "Engineer",
-                "location": "Texas",
+                "role": "Data Analyst",
+                "location": "Bangalore",
+                "is_sufficient_postings": True,
                 "started_at": "2026-12-13T00:00:00+00:00",
                 "warnings": ["existing warning"],
                 "run_notes": [
