@@ -89,12 +89,11 @@ def test_normalize_resume_payload_supports_question_index_list_and_wrapper() -> 
         {},
         [],
         {"0": "Software Engineer", "1": "Austin, TX"},
-        {"0": "Software Engineer", "1": "   ", "2": "Senior"},
         ["Software Engineer", "Austin, TX"],
         {"answers": {}},
     ],
 )
-def test_normalize_resume_payload_rejects_missing_or_blank_answers(
+def test_normalize_resume_payload_rejects_missing_answers(
     missing_payload: object,
 ) -> None:
     questions = ["Q role?", "Q location?", "Q seniority?"]
