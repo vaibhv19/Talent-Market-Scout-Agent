@@ -225,7 +225,8 @@ All analytics models are **100% deterministic Python outputs** (`NFR-02`). LLM n
 | `summary` | **A. Summary** | `str` | Required | — | Concise 2–3 sentence executive market summary (`min_length=1`). |
 | `demand_and_volume` | **B. Demand and Volume** | `DemandStats` | Required | — | Deterministic demand statistics (`analysed_postings_count=0` in `degraded_zero`). |
 | `compensation` | **C. Compensation** | `CompensationStats` | Required | — | Deterministic salary stats (`median_salary=None` when missing/zero). |
-| `skills` | **D. Skills** | `list[NormalizedSkillFrequency]` | Required | `[]` | Ranked normalized skills (counted `<= 1` per posting; `[]` in `degraded_zero`). |
+| `skills` | **D. Skills** | `list[NormalizedSkillFrequency]` | Required | `[]` | Ranked normalized **technical/domain** skills (counted `<= 1` per posting; `[]` in `degraded_zero`). Generic soft skills must **never** enter this primary ranking (`Decision D-03 Option A`). |
+| `soft_skills` | **D. Skills (Soft-Skill Bucket)** | `list[NormalizedSkillFrequency]` | Optional | `[]` | Separate persisted bucket (`Decision D-03 Option A — Resolved`) of normalized generic soft skills (e.g., Communication, Teamwork, Problem Solving, Analytical Skills, Time Management, Leadership), counted `<= 1` per posting (`[]` when absent or in `degraded_zero`). Kept strictly separate from technical `skills`. |
 | `insights` | **E. Insights** | `list[MarketInsight]` | Required | — | Non-empty (`min_length=1`); in `degraded_zero`, holds a `LOW`-confidence zero-results advisory with `supporting_postings_count=0`. |
 | `recommendations` | **F. Recommendations** | `HiringRecommendations` | Required | — | Suggested title, salary band (or insufficient-data note), and JD skills. |
 | `hiring_outlook` | **G. Hiring Outlook** | `Literal["FAVOURABLE", "COMPETITIVE", "HARD TO FILL"]` | Required | — | Exact Joveo classification literal (`PRD` §11). |
@@ -247,6 +248,7 @@ All analytics models are **100% deterministic Python outputs** (`NFR-02`). LLM n
 - **Enum / Literal Values:** `overall_confidence` and `MarketInsight.confidence` accept strictly `"HIGH" | "MEDIUM" | "LOW"`. `hiring_outlook` accepts strictly `"FAVOURABLE" | "COMPETITIVE" | "HARD TO FILL"`.
 - **Date & Timestamp Formats:** All timestamps (`created_at`, `oldest_posting_at`, `newest_posting_at`, `generated_at`) use timezone-aware UTC ISO-8601 `datetime` objects (normalizing trailing `"Z"` to `"+00:00"` during parsing, matching `probe_adzuna.py`).
 - **Missing Salary & Incomplete Adzuna Records:** Records missing `salary_min`/`salary_max` pass `PostingRecord` validation with `None` values, `salary_period` defaults to `"unknown"` when period is unverified, and missing `salary_is_predicted` stays `None` (never silently converted to `False`). Unknown salary metadata cannot enter verified compensation benchmarks (`median_salary`, `p25_salary`, `p75_salary`, `disclosed_salary_count`). Records missing critical identifiers (`id` or `title`) are skipped with a logged warning rather than crashing the batch.
+- **Technical vs. Soft-Skill Separation (`Decision D-03 Option A`):** Generic soft skills (`soft_skills: list[NormalizedSkillFrequency] = []`) default to `[]`, reuse `NormalizedSkillFrequency`, and must never enter `TalentMarketBrief.skills` (primary technical skill rankings) or Section `F` technical skill recommendations.
 - **JSON Serialization:** `TalentMarketBrief.model_dump_json(indent=2)` produces UTF-8 JSON with ISO-8601 timestamps and deterministic numeric values, consumed by `report_renderer` (`FR-21`).
 - **Validation Failures & Handling:** On LLM `.with_structured_output(..., include_raw=True)` failures (`parsing_error` or `ValidationError`), `services/llm.py` catches errors cleanly (`FR-23`), optionally runs bounded repair/retry (`FR-27`, Recommended; retry count **Decision pending**), and falls back to degraded schema-compliant output (`NFR-09`) or clean redacted error state (`NFR-04`).
 
@@ -283,7 +285,7 @@ flowchart LR
 | `PostingSkillExtraction` | `extracted_posting_skills` (`list[PostingSkillExtraction]`) |
 | `DemandStats` | `demand_stats` |
 | `CompensationStats` | `compensation_stats` |
-| `NormalizedSkillFrequency` | `normalized_skill_counts` *(and `skill_variant_merges`)* |
+| `NormalizedSkillFrequency` | `normalized_skill_counts` *(primary technical skills)*, `normalized_soft_skill_counts` *(separate soft-skill bucket -> `TalentMarketBrief.soft_skills`)*, and `skill_variant_merges` |
 | `ConfidenceFactors` | `confidence_factors` *(supporting `overall_confidence`)* |
 | `TalentMarketBrief` | `market_brief` *(rendered to `brief_json` and `brief_markdown`)* |
 
@@ -466,6 +468,9 @@ flowchart LR
   "skills": [
     {"skill_name": "SQL", "merged_variants": ["sql", "SQL"], "posting_count": 30, "posting_share_pct": 71.4},
     {"skill_name": "Power BI", "merged_variants": ["PowerBI", "Power BI"], "posting_count": 18, "posting_share_pct": 42.9}
+  ],
+  "soft_skills": [
+    {"skill_name": "Communication", "merged_variants": ["communication skills", "stakeholder comms"], "posting_count": 12, "posting_share_pct": 28.6}
   ],
   "insights": [
     {

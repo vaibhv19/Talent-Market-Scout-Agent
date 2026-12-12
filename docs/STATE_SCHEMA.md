@@ -115,8 +115,9 @@ All field names, types, and initial values below are **Proposed** for `src/talen
 | Field name | Type | Required / Optional | Initial value | Purpose | Written by | Read by | Lifecycle | Persistence |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `extracted_posting_skills` | `list[PostingSkillExtraction]` *(Task 19)* | Required | `[]` | Raw structured skill lists extracted per posting ID (`FR-14`). | `skill_extractor` / `skill_worker` | `analytics` | Populated during extraction (`<=200`, batched, or sparse `>0`); stays `[]` on `0`-posting runs. | Per-run graph state |
-| `normalized_skill_counts` | `list[dict[str, Any]]` | Required | `[]` | Deterministic ranked canonical skills with per-posting counts and shares (`FR-15`). | `analytics` | `brief_generator` | Computed once in `analytics` (each skill counted at most once per posting). | Per-run graph state |
-| `skill_variant_merges` | `dict[str, list[str]]` | Required | `{}` | Audit map of canonical skill names to merged spelling/casing variants (`FR-15`). | `analytics` | `brief_generator` | Computed during skill normalization in `analytics`. | Per-run graph state |
+| `normalized_skill_counts` | `list[dict[str, Any]]` | Required | `[]` | Deterministic ranked canonical **technical/domain** skills (`NormalizedSkillFrequency` shape) with per-posting counts and shares (`FR-15`). Excludes generic soft skills per `Decision D-03` (`Option A`). | `analytics` | `brief_generator` | Computed once deterministically in `analytics` (each skill counted at most once per posting; overwritten safely on recompute). | Per-run graph state |
+| `normalized_soft_skill_counts` | `list[dict[str, Any]]` | Required | `[]` | Deterministic ranked canonical generic **soft skills** (e.g., Communication, Teamwork, Problem Solving, Analytical Skills, Time Management, Leadership) in the same `NormalizedSkillFrequency` structure (`Decision D-03 Option A — Resolved`), kept strictly separate from `normalized_skill_counts`. | `analytics` | `brief_generator` | Initialized to `[]`; computed deterministically in `analytics` (each soft skill counted at most once per posting; stays `[]` in `degraded_zero`; overwritten cleanly on recompute). | Per-run graph state |
+| `skill_variant_merges` | `dict[str, list[str]]` | Required | `{}` | Audit map of canonical skill names (across both technical and soft-skill normalization) to merged spelling/casing variants (`FR-15`). | `analytics` | `brief_generator` | Computed during skill normalization in `analytics`. | Per-run graph state |
 | `skill_extraction_warnings` | `list[str]` | Required | `[]` | Captures per-batch extraction failures, skipped malformed chunks, or partial extraction notices. | `skill_extractor` / `skill_worker` | `analytics`, `brief_generator` | Appended if any batch degrades or fails validation. | Per-run graph state |
 
 ### 2.8 Market Analytics and Salary Statistics
@@ -203,8 +204,8 @@ All field names, types, and initial values below are **Proposed** for `src/talen
    - For `normal` (`<=200` or `>200` batched / optional `Send` Stretch) and `degraded_sparse` (`>0`), extracts per-posting skills into `extracted_posting_skills`, incrementing `skill_batches_completed` and recording any `skill_extraction_warnings`.
    - For `degraded_zero` (`0` postings), skill extraction is skipped completely.
 9. **Market Analytics (`analytics`):**
-   - For `normal` and `degraded_sparse`, computes `normalized_skill_counts`, `skill_variant_merges`, `demand_stats`, `compensation_stats`, `truncated_description_count`, `truncated_description_pct`, `confidence_factors`, and baseline `overall_confidence` (downgraded to `"LOW"` for sparse).
-   - For `degraded_zero`, skips posting-dependent stats (`demand_stats`/`compensation_stats` remain `None`), sets `overall_confidence="LOW"`, and records zero-data `data_limitations`.
+   - For `normal` and `degraded_sparse`, computes `normalized_skill_counts` (technical skills only), `normalized_soft_skill_counts` (separate soft-skill bucket per `D-03 Option A`), `skill_variant_merges`, `demand_stats`, `compensation_stats`, `truncated_description_count`, `truncated_description_pct`, `confidence_factors`, and baseline `overall_confidence` (downgraded to `"LOW"` for sparse).
+   - For `degraded_zero`, skips posting-dependent stats (`demand_stats`/`compensation_stats` remain `None`, skill lists remain `[]`), sets `overall_confidence="LOW"`, and records zero-data `data_limitations`.
 10. **Brief Generation (`brief_generator`):**
     - Synthesizes narrative sections (`A`, `E`, `F`, `G`) grounded strictly in computed analytics, `filtered_postings` references, and Run Notes; assigns `hiring_outlook` and `hiring_outlook_justification`; validates the complete `market_brief` (`FR-20`, with optional `FR-27` repair fallback).
 11. **Output Formatting (`report_renderer`, optional `preference_saver`):**
@@ -215,7 +216,7 @@ All field names, types, and initial values below are **Proposed** for `src/talen
 ## 4. Reducers and Update Semantics
 
 ### 4.1 Update Modes Across State Fields
-- **Last-Write-Wins (Overwrite) Semantics:** Scalar fields, single-object snapshots, and recomputed derived collections (`role`, `location`, `is_request_clear`, `search_plan`, `api_total_count`, `raw_postings`, `deduped_postings`, `filtered_postings`, `retry_count`, `demand_stats`, `compensation_stats`, `market_brief`, `brief_json`, `brief_markdown`, `run_status`, `current_stage`) overwrite the previous value when returned by a node.
+- **Last-Write-Wins (Overwrite) Semantics:** Scalar fields, single-object snapshots, and recomputed derived collections (`role`, `location`, `is_request_clear`, `search_plan`, `api_total_count`, `raw_postings`, `deduped_postings`, `filtered_postings`, `normalized_skill_counts`, `normalized_soft_skill_counts`, `skill_variant_merges`, `retry_count`, `demand_stats`, `compensation_stats`, `market_brief`, `brief_json`, `brief_markdown`, `run_status`, `current_stage`) overwrite the previous value when returned by a node. *(Recomputing `normalized_skill_counts` and `normalized_soft_skill_counts` deterministically from `posting_id`-deduplicated `extracted_posting_skills` guarantees replay-safe idempotence.)*
 - **Accumulating Fields:** Collections and counters that grow across retries, multi-page fetches, parallel `Send` batches, or multiple nodes require explicit accumulation rules:
   - `raw_retrieval_batches` (merged by deterministic `retrieval_key` across `job_fetcher` executions)
   - `extracted_posting_skills` (merged by `posting_id` across sequential batches or `Send` workers)
@@ -305,6 +306,7 @@ initial_state = {
     # 7. Skill extraction and normalization
     "extracted_posting_skills": [],
     "normalized_skill_counts": [],
+    "normalized_soft_skill_counts": [],
     "skill_variant_merges": {},
     "skill_extraction_warnings": [],
 

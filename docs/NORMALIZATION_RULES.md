@@ -45,9 +45,9 @@ Every cleaned posting enters analytics as a `PostingRecord` (`docs/DATA_CONTRACT
 
 Each salary-bearing record resolves an effective currency metadata tuple `(effective_currency, currency_provenance, currency_warning)` using a strict deterministic precedence order:
 
-1. **Validate candidate currency codes (Format + ISO-4217 Membership):** Strip whitespace and uppercase. Verify both:
+1. **Validate candidate currency codes (Format + Offline ISO-4217 Membership — Decision `D-02` Resolved):** Strip whitespace and uppercase. Verify both:
    - **Format check (`^[A-Z]{3}$`):** A 3-letter ASCII alphabetic regex validates **syntactic format only**, not real ISO-4217 membership (for example, `"XYZ"` or `"AAA"` passes the regex without representing an actual circulating currency).
-   - **Membership check (Offline Verified Allowlist — Required Implementation Dependency):** Validate the uppercase 3-letter code against an offline `VERIFIED_ISO_CURRENCY_CODES` allowlist (covering Adzuna and target reporting currencies such as `"INR"`, `"USD"`, `"GBP"`, `"EUR"`, `"AUD"`, `"CAD"`, `"SGD"`, `"NZD"`, `"CHF"`, `"JPY"`, `"ZAR"`, `"AED"`, `"PLN"`, `"BRL"`, `"MXN"`, etc., with **zero external API calls**). Adopting a complete frozen ISO-4217 table or offline dependency in `TECH_STACK.md` is a **required Task 27 implementation dependency**. Any non-empty code failing format or membership validation is rejected as invalid rather than silently accepted.
+   - **Membership check (Static Local ISO-4217 Allowlist — `D-02` Resolved):** Validate the uppercase 3-letter code against a **complete, verified, static ISO-4217 alphabetic currency-code allowlist** (`VERIFIED_ISO_CURRENCY_CODES`) maintained and versioned locally within the project (`ISO_4217_ALLOWLIST_VERSION` in `src/talent_scout/config/`, per `docs/TECH_STACK.md`). Currency validation operates **entirely offline** with **zero additional third-party dependencies** and **zero external API calls or exchange-rate lookups**. Any non-empty code failing format or static ISO-4217 allowlist membership validation is rejected as invalid rather than silently accepted.
 2. **Explicit source currency takes strict precedence (`currency_provenance = "explicit"`):**
    - Whenever `PostingRecord.salary_currency` is present and valid, `effective_currency` **always** resolves to that explicit source currency (`currency_provenance = "explicit"`).
    - **Conflict detection:** If `PostingRecord.inferred_currency` is also present and valid and differs from `salary_currency` (for example, an employer explicitly posts `"EUR"` on the `"us"` endpoint where `inferred_currency="USD"`), explicit `"EUR"` is **retained** and a diagnostic warning is emitted (`RunNotes.data_limitations` / `currency_warning`), never silently overwritten or discarded.
@@ -269,12 +269,10 @@ Real postings frequently yield vague or overloaded phrases from LLM extraction:
 1. **Ambiguous Short Acronyms (e.g., `"TF"`, `"TS"`, `"PM"`, `"PG"`, bare `"Go"`):**
    - **Quarantine ambiguous tokens:** Never guess between competing meanings (`"tf"` -> Terraform vs. TensorFlow; `"ts"` -> TypeScript vs. Time Series; `"pm"` -> Product vs. Project vs. Program Management; `"pg"` -> PostgreSQL vs. non-tech; bare `"go"` -> verb vs. Go language). Quarantine the token from primary canonical counts (`canonical = None`) and record an explicit diagnostic entry in `skill_extraction_warnings` / `RunNotes.data_limitations`.
    - **Unambiguous technical acronyms (`"ML"`, `"AI"`, `"BI"`, `"NLP"`, `"ETL"`):** Curate explicit canonical expansions (`"ML"` -> `"Machine Learning"`, `"NLP"` -> `"Natural Language Processing"`, `"ETL"` -> `"ETL"`, `"BI"` -> `"Business Intelligence"`, `"AI"` -> `"Artificial Intelligence"`), preserving variants in `merged_variants`. Note that `"AI"` and `"BI"` should be monitored during evaluation and moved to `AMBIGUOUS_SKILL_TOKENS` via a version bump if non-technical roles trigger false positives.
-2. **Generic Soft Skills Must Stay Separate From Technical Skills (Mandatory Until Stakeholder Calibration):**
+2. **Generic Soft Skills Must Stay Separate From Technical Skills (`Decision D-03 Resolved — Option A`):**
    - Curate non-technical generic phrases (`"communication"`, `"communication skills"`, `"comms"`, `"stakeholder comms"`, `"teamwork"`, `"problem solving"`, `"analytical skills"`, `"time management"`, `"leadership"`) in `GENERIC_SOFT_SKILL_ALIASES`.
-   - **Strict baseline rule (Proposed):** Generic soft skills **must NOT** be mixed into the primary `NormalizedSkillFrequency` technical ranking (`skills`), because high-frequency generic boilerplate (e.g., `"communication"` appearing in 90% of postings) would crowd out role-defining technical tools in Section `D` and Section `F`.
-   - **Contract & State Alignment Gap (Verified):** Neither `docs/DATA_CONTRACTS.md` (`TalentMarketBrief`) nor `docs/STATE_SCHEMA.md` (`AgentState`) currently defines a `soft_skills` or `normalized_soft_skill_counts` field. Without modifying those documents here, Task 27 implementation and pre-implementation contract updates must either:
-     - *(Option A — Separate persisted bucket):* Add `normalized_soft_skill_counts` to `AgentState` (`STATE_SCHEMA.md`) and an optional `soft_skills: list[NormalizedSkillFrequency] = []` field to `TalentMarketBrief` (`DATA_CONTRACTS.md`), **or**
-     - *(Option B — Service-internal exclusion):* Keep `soft_skills` internal to the normalization service, omit them from `AgentState.normalized_skill_counts` and `TalentMarketBrief.skills`, and log a summary count in `RunNotes.assumptions`.
+   - **Established Separation Rule (`D-03 Option A`):** Generic soft skills **must NOT** be mixed into the primary `NormalizedSkillFrequency` technical ranking (`skills`), because high-frequency generic boilerplate (e.g., `"communication"` appearing in 90% of postings) would crowd out role-defining technical tools in Section `D` and Section `F`.
+   - **Persisted Contract & State Destinations (`D-03` Aligned):** Per approved **Decision D-03 (Option A)**, separated soft skills persist into `AgentState.normalized_soft_skill_counts` (`docs/STATE_SCHEMA.md` §2.7) and optional `TalentMarketBrief.soft_skills: list[NormalizedSkillFrequency] = []` (`docs/DATA_CONTRACTS.md` §2F). Both use `NormalizedSkillFrequency` (`<= 1` count per posting) while remaining strictly disjoint from technical skill rankings.
 3. **Unrecognized Long-Tail Skills:**
    - Clean whitespace and trailing punctuation, preserve original cleaned casing on unrecognized technical names/acronyms (`"LangGraph"`, `"Snowflake"`), keep `canonical_name` self-mapped, and record `merged_variants = [raw_variant(s)]` so legitimate emerging tools are neither dropped nor silently corrupted.
 
@@ -532,8 +530,11 @@ VERSION_FAMILY_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 
 _ISO_CURRENCY_FORMAT_RE = re.compile(r"^[A-Z]{3}$")
 
-# Offline verified currency allowlist (format regex alone does not prove ISO-4217 membership).
-# Full frozen ISO-4217 table validation is a required Task 27 offline implementation dependency.
+# Decision D-02 Resolved: Currency validation runs 100% offline via a complete, verified, static
+# ISO-4217 alphabetic allowlist maintained and versioned locally in project config (zero extra
+# dependencies, zero external API or FX calls). Implementation bundles the full ISO-4217 set;
+# the pseudocode literal below shows a representative subset for offline illustration.
+ISO_4217_ALLOWLIST_VERSION = "2026-12-13-iso4217-static"
 VERIFIED_ISO_CURRENCY_CODES: frozenset[str] = frozenset(
     {
         "AED",
@@ -1098,7 +1099,7 @@ Every value returned by Section 5 functions maps either to an existing documente
 | `aggregate_compensation()["assumptions"]` | `RunNotes.assumptions` (`DATA_CONTRACTS.md`) | Established | None. |
 | `count_normalized_skills()["skill_normalization_version"]` | `RunNotes.assumptions` (`DATA_CONTRACTS.md`) | Proposed | None (logged as run assumption string). |
 | `count_normalized_skills()["skills"]` | `AgentState.normalized_skill_counts` (`STATE_SCHEMA.md`) and `TalentMarketBrief.skills` (`list[NormalizedSkillFrequency]`) | Established | None. |
-| `count_normalized_skills()["soft_skills"]` | **Not in current `DATA_CONTRACTS.md` or `STATE_SCHEMA.md`** | Proposed | Requires either adding `AgentState.normalized_soft_skill_counts` + optional `TalentMarketBrief.soft_skills`, or omitting `soft_skills` after service filtering with an assumption note in `RunNotes.assumptions`. |
+| `count_normalized_skills()["soft_skills"]` | `AgentState.normalized_soft_skill_counts` (`STATE_SCHEMA.md`) and optional `TalentMarketBrief.soft_skills` (`DATA_CONTRACTS.md` `list[NormalizedSkillFrequency]`, default `[]`) | Established (`D-03 Option A`) | None (`DATA_CONTRACTS.md` and `STATE_SCHEMA.md` updated). |
 | `count_normalized_skills()["variant_merges"]` | `AgentState.skill_variant_merges` (`STATE_SCHEMA.md`) | Established | None (also surfaced per-skill in `NormalizedSkillFrequency.merged_variants`). |
 | `count_normalized_skills()["warnings"]` | `AgentState.skill_extraction_warnings` / `AgentState.warnings` and `RunNotes.data_limitations` | Established | None. |
 
@@ -1130,8 +1131,9 @@ All normalization tests must run offline against static fixtures (`NFR-05`, zero
 | Specification Document | Verified Alignment |
 | --- | --- |
 | `docs/PRD.md` (`FR-14`, `FR-15`, `§5C`, `§5D`, `§16.5`) | Enforces consistent period/currency comparison without fabricated FX, normalized skill merging, and `<= 1` count per posting. |
-| `docs/DATA_CONTRACTS.md` (`PostingRecord`, `CompensationStats`, `NormalizedSkillFrequency`) | Preserves `salary_currency` vs. `inferred_currency`, `salary_is_predicted: bool \| None`, `unknown` period default, and `merged_variants`. **Required pre-implementation updates identified (not modified here):** (1) extend `PostingRecord.salary_period` to include `"daily"` and `"weekly"`, and (2) confirm/add optional `TalentMarketBrief.soft_skills` if separated soft skills are persisted to the brief. |
-| `docs/STATE_SCHEMA.md` (`§2.7`, `§2.8`, `§4.2`) | Writes `skill_variant_merges`, `normalized_skill_counts`, `skill_extraction_warnings`, and `compensation_stats` with replay-safe `posting_id` deduplication. **Required future update if persisted:** add `normalized_soft_skill_counts` if soft skills are carried downstream instead of omitted at service boundary. |
+| `docs/DATA_CONTRACTS.md` (`PostingRecord`, `CompensationStats`, `NormalizedSkillFrequency`, `TalentMarketBrief.soft_skills`) | Preserves `salary_currency` vs. `inferred_currency`, `salary_is_predicted: bool \| None`, `unknown` period default, `merged_variants`, and optional `soft_skills: list[NormalizedSkillFrequency] = []` (`D-03` Option A resolved). **Remaining pre-implementation contract update (`D-01`):** extend `PostingRecord.salary_period` to include `"daily"` and `"weekly"`. |
+| `docs/STATE_SCHEMA.md` (`§2.7`, `§2.8`, `§4.2`) | Writes `skill_variant_merges`, `normalized_skill_counts`, separate `normalized_soft_skill_counts` (`D-03` Option A resolved), `skill_extraction_warnings`, and `compensation_stats` with replay-safe `posting_id` deduplication. |
+| `docs/TECH_STACK.md` (§2.1) | Aligns offline validation on the approved static, locally versioned ISO-4217 alphabetic allowlist (`D-02` Resolved) with zero additional currency dependencies and zero external API/FX lookups. |
 | `docs/CONFIDENCE_THRESHOLDS.md` (`§2B`, `§2C`, `§4.5`, `§5`) | Ensures unknown-period salaries stay in `salary_available_count` but are excluded from `verified_signal_bearing_count`, and separates `disclosed`, `predicted`, and `unknown` partitions accurately. |
 | `docs/HIRING_OUTLOOK_RULES.md` (`§2`, `§3`) | Maintains that missing salary is not low pay, predicted pay never counts as verified employer budget, and normalized skill frequency measures demand rather than candidate supply scarcity. |
 
@@ -1147,17 +1149,16 @@ All normalization tests must run offline against static fixtures (`NFR-05`, zero
 5. No unverified or invented FX conversion rates are permitted.
 6. Predicted and unknown-classification salaries never enter `disclosed_salary_count` or verified compensation confidence coverage.
 7. Each normalized skill counts at most once per unique analysed posting (`FR-15`), while raw mentions are retained in `merged_variants`.
+8. **Offline static ISO-4217 currency allowlist (`D-02` Resolved, `docs/TECH_STACK.md`):** Currency membership validation uses a complete, verified, static, locally versioned ISO-4217 alphabetic allowlist maintained inside the project, operating 100% offline with zero additional currency-validation dependencies and zero external API or FX lookups.
+9. **Separate persisted soft-skill bucket (`D-03` Resolved — Option A):** Generic soft skills (`Communication`, `Teamwork`, `Problem Solving`, `Analytical Skills`, `Time Management`, `Leadership`, etc.) are persisted in `AgentState.normalized_soft_skill_counts` (`STATE_SCHEMA.md`) and optional `TalentMarketBrief.soft_skills: list[NormalizedSkillFrequency] = []` (`DATA_CONTRACTS.md`), never mixing into primary technical skill rankings (`skills`).
 
 ### Proposed Baseline Conventions (Open to Calibration)
-1. Offline `VERIFIED_ISO_CURRENCY_CODES` allowlist and full ISO-4217 membership dependency (beyond syntactic `^[A-Z]{3}$` regex format checks).
-2. Primary `median_salary`, `p25_salary`, and `p75_salary` follow a strict disclosed-only baseline; predicted-only primary statistics are disabled unless explicitly authorized later.
-3. Separate generic soft skills into a distinct `soft_skills` bucket so they do not mix into technical skill counts prior to stakeholder calibration.
-4. Initial curated `EXACT_SKILL_ALIASES`, `FOLDED_SKILL_ALIASES`, `AMBIGUOUS_SKILL_TOKENS`, and `GENERIC_SOFT_SKILL_ALIASES` dictionaries governed by `SKILL_ALIAS_MAP_VERSION = "1.0.0-proposed"`, literal + folded disjointness assertions, and explicit SemVer bump rules.
-5. Standard annualization multipliers (`monthly * 12`, `weekly * 52`, `daily * 260`, `hourly * 2080`), single-bound point estimates with logged assumptions, and `R-7` linear interpolation for percentiles.
+1. Primary `median_salary`, `p25_salary`, and `p75_salary` follow a strict disclosed-only baseline; predicted-only primary statistics are disabled unless explicitly authorized later.
+2. Initial curated `EXACT_SKILL_ALIASES`, `FOLDED_SKILL_ALIASES`, `AMBIGUOUS_SKILL_TOKENS`, and `GENERIC_SOFT_SKILL_ALIASES` dictionaries governed by `SKILL_ALIAS_MAP_VERSION = "1.0.0-proposed"`, literal + folded disjointness assertions, and explicit SemVer bump rules.
+3. Standard annualization multipliers (`monthly * 12`, `weekly * 52`, `daily * 260`, `hourly * 2080`), single-bound point estimates with logged assumptions, and `R-7` linear interpolation for percentiles.
 
 ### Remaining Unresolved Decisions (`PRD` §16.5 / `DATA_CONTRACTS` §7 / `TECH_STACK` §2)
 1. **Predicted-only compensation authorization:** Predicted salaries remain strictly excluded from primary `median_salary`, `p25_salary`, and `p75_salary` unless stakeholders later authorize a separate or fallback predicted-only directional metric.
-2. **Pre-implementation schema & state updates (`DATA_CONTRACTS.md` / `STATE_SCHEMA.md` / Task 27):** Apply the required addition of `"daily"` and `"weekly"` to `PostingRecord.salary_period`, finalize full offline ISO-4217 membership validation dependency, and align `soft_skills` / `normalized_soft_skill_counts` vs. service-boundary omission.
+2. **Pre-implementation schema update (`D-01`):** Apply the required addition of `"daily"` and `"weekly"` to `PostingRecord.salary_period` in `DATA_CONTRACTS.md` / Task 27.
 3. **Single-bound salary inclusion:** Confirm whether single-bound salaries (`salary_min` only or `salary_max` only) should enter median/percentile calculations with an assumption note or be restricted to closed ranges only.
-4. **Generic soft-skill presentation:** Confirm whether the separated `soft_skills` bucket should remain excluded at the normalization boundary or be persisted into `AgentState` and rendered in a dedicated non-technical brief subsection.
-5. **Percentile library choice:** Finalize Python `statistics` / pure-Python linear interpolation vs. `numpy`/`pandas` (`TECH_STACK.md` §2).
+4. **Percentile library choice:** Finalize Python `statistics` / pure-Python linear interpolation vs. `numpy`/`pandas` (`TECH_STACK.md` §2).

@@ -1,0 +1,402 @@
+"""LangGraph workflow topology, MemorySaver checkpointing, and thread execution (Tasks 28-29).
+
+Implements the end-to-end ``StateGraph`` topology specified in ``docs/ARCHITECTURE.md``
+and ``docs/APP_FLOW.md`` over ``AgentState`` with ``MemorySaver`` checkpointing and
+validated ``thread_id`` configuration. No intake validation (Task 30), LLM calls,
+or Adzuna API requests occur here.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Literal, cast
+
+from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Command, StateSnapshot
+
+from talent_scout.nodes.request_intake import request_intake_node
+from talent_scout.schemas.state import AgentState
+
+WORKFLOW_NODE_NAMES: tuple[str, ...] = (
+    "request_intake",
+    "clarity_evaluator",
+    "clarification",
+    "search_planner",
+    "search_approval",
+    "job_fetcher",
+    "post_filter",
+    "search_broadener",
+    "skill_extractor",
+    "analytics",
+    "brief_generator",
+    "report_renderer",
+)
+
+_FORBIDDEN_CONFIG_KEYS: frozenset[str] = frozenset(
+    {
+        "adzuna_app_id",
+        "adzuna_app_key",
+        "gemini_api_key",
+        "api_key",
+        "app_id",
+        "app_key",
+        "secret",
+        "password",
+        "token",
+    }
+)
+
+
+# ---------------------------------------------------------------------------
+# Lightweight Deterministic Stub Nodes (Task 28; request_intake wired in Task 30)
+# ---------------------------------------------------------------------------
+
+
+def clarity_evaluator_stub(state: AgentState) -> dict[str, object]:
+    """Stub for ``clarity_evaluator`` (Task 31): preserves existing clarity flags and scope."""
+    updates: dict[str, object] = {"current_stage": "clarity_evaluator"}
+    if state["is_request_clear"]:
+        updates["effective_role"] = state["effective_role"] or state["role"]
+        updates["effective_location"] = state["effective_location"] or state["location"]
+    return updates
+
+
+def clarification_stub(state: AgentState) -> dict[str, object]:
+    """Stub for ``clarification`` (Tasks 33-35): passes through without interrupt logic."""
+    return {
+        "current_stage": "clarification",
+        "effective_role": state["effective_role"] or state["role"],
+        "effective_location": state["effective_location"] or state["location"],
+    }
+
+
+def search_planner_stub(state: AgentState) -> dict[str, object]:
+    """Stub for ``search_planner`` (Task 36): marks planning stage without external calls."""
+    return {"current_stage": "search_planner"}
+
+
+def search_approval_stub(state: AgentState) -> dict[str, object]:
+    """Stub for optional ``search_approval`` (FR-25 / Task 68): honors ``plan_approved``."""
+    updates: dict[str, object] = {"current_stage": "search_approval"}
+    if state["plan_approved"] is False:
+        updates["run_status"] = "cancelled"
+    return updates
+
+
+def job_fetcher_stub(state: AgentState) -> dict[str, object]:
+    """Stub for ``job_fetcher`` (Task 40): offline no-op preserving retrieval state."""
+    updates: dict[str, object] = {"current_stage": "job_fetcher"}
+    if state["is_fatal_error"]:
+        updates["run_status"] = "failed"
+    return updates
+
+
+def post_filter_stub(state: AgentState) -> dict[str, object]:
+    """Stub for ``post_filter`` (Tasks 41-42): computes routing/batch flags from existing state."""
+    filtered_count = len(state["filtered_postings"])
+    updates: dict[str, object] = {
+        "current_stage": "post_filter",
+        "batch_mode_required": filtered_count > 200,
+    }
+    if state["is_sufficient_postings"]:
+        updates["analysis_mode"] = state["analysis_mode"] or "normal"
+    elif state["retry_count"] >= 2:
+        updates["degraded_mode"] = True
+        updates["analysis_mode"] = "degraded_sparse" if filtered_count > 0 else "degraded_zero"
+    return updates
+
+
+def search_broadener_stub(state: AgentState) -> dict[str, object]:
+    """Stub for ``search_broadener`` (Task 43): advances bounded ``retry_count`` (max 2)."""
+    return {
+        "current_stage": "search_broadener",
+        "retry_count": state["retry_count"] + 1,
+    }
+
+
+def skill_extractor_stub(state: AgentState) -> dict[str, object]:
+    """Stub for ``skill_extractor`` (Task 45): offline pass-through preserving extracted skills."""
+    return {"current_stage": "skill_extractor"}
+
+
+def analytics_stub(state: AgentState) -> dict[str, object]:
+    """Stub for ``analytics`` (Tasks 46-48): offline pass-through preserving metrics."""
+    return {"current_stage": "analytics"}
+
+
+def brief_generator_stub(state: AgentState) -> dict[str, object]:
+    """Stub for ``brief_generator`` (Tasks 49-54): preserves brief fields and degraded baseline."""
+    updates: dict[str, object] = {"current_stage": "brief_generator"}
+    if state["analysis_mode"] == "degraded_zero":
+        updates["degraded_mode"] = True
+        updates["overall_confidence"] = state["overall_confidence"] or "LOW"
+    return updates
+
+
+def report_renderer_stub(state: AgentState) -> dict[str, object]:
+    """Stub for ``report_renderer`` (Task 55): sets terminal ``run_status`` cleanly."""
+    if state["is_fatal_error"]:
+        terminal_status = "failed"
+    elif state["degraded_mode"]:
+        terminal_status = "degraded_completed"
+    else:
+        terminal_status = "completed"
+    return {
+        "current_stage": "report_renderer",
+        "run_status": terminal_status,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Conditional Edge Routing Functions (ARCHITECTURE.md §2 & §4)
+# ---------------------------------------------------------------------------
+
+
+def route_after_intake(state: AgentState) -> Literal["__end__", "clarity_evaluator"]:
+    """Terminate cleanly on fatal intake validation failures; else evaluate request clarity."""
+    if state["is_fatal_error"]:
+        return END
+    return "clarity_evaluator"
+
+
+def route_after_clarity(state: AgentState) -> Literal["search_planner", "clarification"]:
+    """Route clear requests directly to planning and ambiguous requests to clarification."""
+    return "search_planner" if state["is_request_clear"] else "clarification"
+
+
+def route_after_search_planner(
+    state: AgentState,
+) -> Literal["__end__", "search_approval", "job_fetcher"]:
+    """Route to END on fatal planning errors, optional approval gate, or job retrieval."""
+    if state["is_fatal_error"]:
+        return END
+    if state["plan_approval_enabled"]:
+        return "search_approval"
+    return "job_fetcher"
+
+
+def route_after_search_approval(state: AgentState) -> Literal["__end__", "job_fetcher"]:
+    """Abort cleanly to END when search plan is rejected or fatal; else proceed to fetch."""
+    if state["is_fatal_error"] or state["plan_approved"] is False:
+        return END
+    return "job_fetcher"
+
+
+def route_after_job_fetcher(state: AgentState) -> Literal["__end__", "post_filter"]:
+    """Route fatal credential/API errors to END and all retrieved payloads to filtering."""
+    if state["is_fatal_error"]:
+        return END
+    return "post_filter"
+
+
+def route_after_post_filter(
+    state: AgentState,
+) -> Literal["skill_extractor", "search_broadener", "brief_generator"]:
+    """Route sufficient or max-retried results through normal, sparse, or zero-posting paths."""
+    if state["is_sufficient_postings"]:
+        return "skill_extractor"
+    if state["retry_count"] < 2:
+        return "search_broadener"
+    if len(state["filtered_postings"]) > 0:
+        return "skill_extractor"
+    return "brief_generator"
+
+
+# ---------------------------------------------------------------------------
+# Graph Factory, Compilation & Thread-Scoped Execution (Tasks 28-29)
+# ---------------------------------------------------------------------------
+
+
+def build_graph() -> StateGraph[AgentState]:
+    """Construct the uncompiled Talent Market Scout ``StateGraph`` over ``AgentState``."""
+    builder: StateGraph[AgentState] = StateGraph(AgentState)
+
+    builder.add_node("request_intake", request_intake_node)
+    builder.add_node("clarity_evaluator", clarity_evaluator_stub)
+    builder.add_node("clarification", clarification_stub)
+    builder.add_node("search_planner", search_planner_stub)
+    builder.add_node("search_approval", search_approval_stub)
+    builder.add_node("job_fetcher", job_fetcher_stub)
+    builder.add_node("post_filter", post_filter_stub)
+    builder.add_node("search_broadener", search_broadener_stub)
+    builder.add_node("skill_extractor", skill_extractor_stub)
+    builder.add_node("analytics", analytics_stub)
+    builder.add_node("brief_generator", brief_generator_stub)
+    builder.add_node("report_renderer", report_renderer_stub)
+
+    builder.add_edge(START, "request_intake")
+    builder.add_conditional_edges(
+        "request_intake",
+        route_after_intake,
+        {
+            END: END,
+            "clarity_evaluator": "clarity_evaluator",
+        },
+    )
+    builder.add_conditional_edges(
+        "clarity_evaluator",
+        route_after_clarity,
+        {
+            "search_planner": "search_planner",
+            "clarification": "clarification",
+        },
+    )
+    builder.add_edge("clarification", "search_planner")
+    builder.add_conditional_edges(
+        "search_planner",
+        route_after_search_planner,
+        {
+            END: END,
+            "search_approval": "search_approval",
+            "job_fetcher": "job_fetcher",
+        },
+    )
+    builder.add_conditional_edges(
+        "search_approval",
+        route_after_search_approval,
+        {
+            END: END,
+            "job_fetcher": "job_fetcher",
+        },
+    )
+    builder.add_conditional_edges(
+        "job_fetcher",
+        route_after_job_fetcher,
+        {
+            END: END,
+            "post_filter": "post_filter",
+        },
+    )
+    builder.add_conditional_edges(
+        "post_filter",
+        route_after_post_filter,
+        {
+            "skill_extractor": "skill_extractor",
+            "search_broadener": "search_broadener",
+            "brief_generator": "brief_generator",
+        },
+    )
+    builder.add_edge("search_broadener", "job_fetcher")
+    builder.add_edge("skill_extractor", "analytics")
+    builder.add_edge("analytics", "brief_generator")
+    builder.add_edge("brief_generator", "report_renderer")
+    builder.add_edge("report_renderer", END)
+
+    return builder
+
+
+def compile_graph(checkpointer: BaseCheckpointSaver | None = None) -> CompiledStateGraph:
+    """Compile the ``StateGraph`` with an active ``MemorySaver`` checkpointer.
+
+    When ``checkpointer`` is omitted, creates a fresh ``MemorySaver()`` instance scoped
+    to the returned compiled graph so unrelated callers never share global state.
+    """
+    active_checkpointer = checkpointer if checkpointer is not None else MemorySaver()
+    return build_graph().compile(checkpointer=active_checkpointer)
+
+
+def build_thread_config(thread_id: str) -> RunnableConfig:
+    """Validate a non-empty ``thread_id`` and return LangGraph ``RunnableConfig``."""
+    if not isinstance(thread_id, str):
+        raise TypeError(f"thread_id must be a non-empty string, got {type(thread_id).__name__}.")
+    cleaned = thread_id.strip()
+    if not cleaned:
+        raise ValueError("thread_id must be a non-empty string.")
+    return cast(RunnableConfig, {"configurable": {"thread_id": cleaned}})
+
+
+def validate_thread_config(config: RunnableConfig | Mapping[str, object] | None) -> RunnableConfig:
+    """Validate that ``config`` supplies a non-empty ``configurable.thread_id`` and no secrets."""
+    if config is None or not isinstance(config, Mapping):
+        raise ValueError("RunnableConfig containing 'configurable.thread_id' is required.")
+
+    raw_configurable = config.get("configurable")
+    if not isinstance(raw_configurable, Mapping):
+        raise ValueError("RunnableConfig must include a 'configurable' mapping with 'thread_id'.")
+
+    for key in raw_configurable:
+        if isinstance(key, str) and key.strip().lower() in _FORBIDDEN_CONFIG_KEYS:
+            raise ValueError(
+                f"Credential or secret key {key!r} must not be stored in checkpoint configurable."
+            )
+
+    raw_thread_id = raw_configurable.get("thread_id")
+    if not isinstance(raw_thread_id, str) or not raw_thread_id.strip():
+        raise ValueError("RunnableConfig 'configurable.thread_id' must be a non-empty string.")
+
+    normalized_configurable = dict(raw_configurable)
+    normalized_configurable["thread_id"] = raw_thread_id.strip()
+    normalized_config = dict(config)
+    normalized_config["configurable"] = normalized_configurable
+    return cast(RunnableConfig, normalized_config)
+
+
+def _resolve_thread_config(
+    *,
+    thread_id: str | None = None,
+    config: RunnableConfig | Mapping[str, object] | None = None,
+) -> RunnableConfig:
+    """Resolve and validate a consistent thread-scoped ``RunnableConfig``."""
+    if thread_id is None and config is None:
+        raise ValueError("Either 'thread_id' or 'config' with 'configurable.thread_id' is required.")
+
+    if thread_id is not None and config is not None:
+        from_id = build_thread_config(thread_id)
+        from_cfg = validate_thread_config(config)
+        if from_id["configurable"]["thread_id"] != from_cfg["configurable"]["thread_id"]:
+            raise ValueError("Provided 'thread_id' conflicts with 'config.configurable.thread_id'.")
+        return from_cfg
+
+    if thread_id is not None:
+        return build_thread_config(thread_id)
+    return validate_thread_config(config)
+
+
+def _require_checkpointer(compiled_graph: CompiledStateGraph) -> None:
+    """Ensure ``compiled_graph`` has an active checkpointer for thread-scoped operations."""
+    if compiled_graph.checkpointer is None:
+        raise ValueError(
+            "Compiled graph must have an active checkpointer for thread-scoped execution."
+        )
+
+
+def invoke_with_thread(
+    compiled_graph: CompiledStateGraph,
+    state_input: AgentState | Mapping[str, object] | Command | None,
+    *,
+    thread_id: str | None = None,
+    config: RunnableConfig | Mapping[str, object] | None = None,
+) -> AgentState:
+    """Execute or resume ``compiled_graph`` under a validated ``thread_id`` checkpoint."""
+    _require_checkpointer(compiled_graph)
+    resolved_config = _resolve_thread_config(thread_id=thread_id, config=config)
+    result = compiled_graph.invoke(state_input, config=resolved_config)
+    return cast(AgentState, result)
+
+
+def get_thread_state(
+    compiled_graph: CompiledStateGraph,
+    *,
+    thread_id: str | None = None,
+    config: RunnableConfig | Mapping[str, object] | None = None,
+) -> StateSnapshot:
+    """Retrieve the latest checkpoint ``StateSnapshot`` for a validated ``thread_id``."""
+    _require_checkpointer(compiled_graph)
+    resolved_config = _resolve_thread_config(thread_id=thread_id, config=config)
+    return compiled_graph.get_state(resolved_config)
+
+
+def get_thread_history(
+    compiled_graph: CompiledStateGraph,
+    *,
+    thread_id: str | None = None,
+    config: RunnableConfig | Mapping[str, object] | None = None,
+) -> list[StateSnapshot]:
+    """Retrieve the ordered checkpoint history snapshots for a validated ``thread_id``."""
+    _require_checkpointer(compiled_graph)
+    resolved_config = _resolve_thread_config(thread_id=thread_id, config=config)
+    return list(compiled_graph.get_state_history(resolved_config))
