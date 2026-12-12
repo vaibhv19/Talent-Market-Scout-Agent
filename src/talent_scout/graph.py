@@ -18,7 +18,10 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, StateSnapshot
 
-from talent_scout.nodes.clarification import clarification_node
+from talent_scout.nodes.clarification import (
+    clarification_node,
+    normalize_clarification_resume_payload,
+)
 from talent_scout.nodes.clarity_evaluator import clarity_evaluator_node
 from talent_scout.nodes.request_intake import request_intake_node
 from talent_scout.schemas.state import AgentState
@@ -432,3 +435,29 @@ def get_thread_history(
     _require_checkpointer(compiled_graph)
     resolved_config = _resolve_thread_config(thread_id=thread_id, config=config)
     return list(compiled_graph.get_state_history(resolved_config))
+
+
+def resume_clarification(
+    compiled_graph: CompiledStateGraph,
+    answers: Mapping[object, object] | Sequence[object],
+    *,
+    thread_id: str | None = None,
+    config: RunnableConfig | Mapping[str, object] | None = None,
+) -> AgentState:
+    """Resume an interrupted clarification checkpoint via ``Command(resume=...)``.
+
+    Requires an active checkpointer, a valid ``thread_id`` paused at ``clarification``,
+    and complete non-blank answers for every asked clarification question.
+    """
+    _require_checkpointer(compiled_graph)
+    resolved_config = _resolve_thread_config(thread_id=thread_id, config=config)
+    snapshot = compiled_graph.get_state(resolved_config)
+    if not snapshot.values or "clarification" not in snapshot.next:
+        raise ValueError(
+            "Cannot resume clarification: thread is not currently paused at 'clarification'."
+        )
+
+    questions = snapshot.values.get("clarification_questions", ())
+    normalized_answers = normalize_clarification_resume_payload(answers, questions)
+    result = compiled_graph.invoke(Command(resume=normalized_answers), config=resolved_config)
+    return cast(AgentState, result)
