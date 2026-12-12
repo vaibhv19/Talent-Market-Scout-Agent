@@ -64,7 +64,7 @@ Before Phase 2 coding begins, unresolved specification items **`D-01`–`D-11`**
 | --- | --- | --- | --- | --- | --- |
 | **D-01** | **Extend `PostingRecord.salary_period` to `"daily"` and `"weekly"`** (`DATA_CONTRACTS.md` §2C currently omits them, while `NORMALIZATION_RULES.md` §2.3 specifies all 6 periods) | Prevents schema/validation conflicts between `PostingRecord` ingestion and `NORMALIZATION_RULES.md` salary conversion. | **Yes** — blocks schema parity for salary records before coding (`DATA_CONTRACTS.md` update needed). | `Phase 4` (`Task 37` Adzuna mapping), `Phase 5` (`Task 48` Salary stats), `Phase 6` (`Task 49` Brief schemas) | **No** for affected components (`compensation.py` / `PostingRecord`); must update `DATA_CONTRACTS.md` before `Phase 4/5` salary code. |
 | **D-02** | **Complete offline ISO-4217 currency allowlist dependency** (format regex `^[A-Z]{3}$` alone passes invalid codes like `"XYZ"`) | Guarantees currency validation rejects bogus codes offline without external API lookups (`NORMALIZATION_RULES.md` §2.2). | **Yes** — decides whether `config/` stores a static frozen allowlist or requires an approved dependency in `requirements.txt`. | `Phase 2` (`Task 26` Config loader), `Phase 5` (`Task 48` Salary stats) | **No** — impacts `Task 26` config design directly; must finalize before `Task 26`. |
-| **D-03** | **Soft-skill persistence vs. normalization-boundary omission** (`DATA_CONTRACTS.md` and `STATE_SCHEMA.md` currently lack `soft_skills` / `normalized_soft_skill_counts`) | Prevents `count_normalized_skills()` (`soft_skills` bucket) from lacking a valid state/brief destination (`NORMALIZATION_RULES.md` §5.1). | **Yes** — affects `AgentState` (`Task 27`) and `TalentMarketBrief` (`Task 49`) field definitions. | `Phase 2` (`Task 27` Typed graph state), `Phase 5` (`Task 46` Skill merging), `Phase 6` (`Task 49`), `Phase 9` (`Task 67` Web UI) | **No** for `Task 27` / `Task 46` parity; decide and update `STATE_SCHEMA.md` & `DATA_CONTRACTS.md` if persisted before `Task 27`. |
+| **D-03** | **Soft-skill persistence vs. normalization-boundary omission — RESOLVED (Option A: Separate persisted soft-skill bucket)** | Prevents `count_normalized_skills()` (`soft_skills` bucket) from lacking a valid state/brief destination (`NORMALIZATION_RULES.md` §5.1). | **Resolved (Option A)** — `STATE_SCHEMA.md` (`normalized_soft_skill_counts`), `DATA_CONTRACTS.md` (`TalentMarketBrief.soft_skills`), and `NORMALIZATION_RULES.md` updated with strict technical/soft separation. | `Phase 2` (`Task 27` Typed graph state), `Phase 5` (`Task 46` Skill merging), `Phase 6` (`Task 49`), `Phase 9` (`Task 67` Web UI) | **Resolved before `Task 27`** — specs updated for `Task 27`, `Task 46`, and `Task 49`. |
 | **D-04** | **Pagination & fetch-cap policy** (`target_posting_count=50` single page vs. multi-page fetch for `>=30` `HIGH` confidence or `>200` posting flows under ~22 remaining Adzuna calls) | Controls Adzuna request consumption per run so development & live samples never exhaust quota. | **Yes** — governs `SearchPlan` defaults and `@tool` pagination caps. | `Phase 4` (`Task 36` Search plan, `Task 37` Adzuna client, `Task 40` Fetch node, `Task 42–43`), `Phase 5` (`Task 44`) | **No** for retrieval planning (`Phase 4`); finalize before `Task 36`–`40`. |
 
 ### 4.2 Implementation-Time & Deferred Stretch Decisions
@@ -107,7 +107,7 @@ Before Phase 2 coding begins, unresolved specification items **`D-01`–`D-11`**
   - **Task 28** — StateGraph with stub nodes, running end to end
   - **Task 29** — Compile with MemorySaver checkpointer and thread_id
   - **Task 30** — Intake node
-- **Prerequisites:** Phase 1 complete (`Task 25` approved); `D-02` resolved before `Task 26`; `D-03` resolved before finalizing `Task 27` skill fields.
+- **Prerequisites:** Phase 1 complete (`Task 25` approved); `D-02` resolved before `Task 26`; `D-03` **RESOLVED (Option A)** (`STATE_SCHEMA.md` `normalized_soft_skill_counts` ready for `Task 27`).
 - **Expected Modules:** `src/talent_scout/config/settings.py`, `src/talent_scout/utils/redaction.py`, `src/talent_scout/schemas/state.py`, `src/talent_scout/schemas/request.py`, `src/talent_scout/nodes/request_intake.py`, `src/talent_scout/graph.py`.
 - **Offline-First & API Protection:** Config unit tests load dummy test keys via monkeypatch/env overrides without reading `.env` secrets or making any HTTP/LLM calls; stubbed `StateGraph` runs completely offline end-to-end.
 - **Acceptance Criteria & Phase DoD:**
@@ -176,12 +176,12 @@ Before Phase 2 coding begins, unresolved specification items **`D-01`–`D-11`**
   - **Task 46** — Merge batches, count skills once per posting, merge spelling variants
   - **Task 47** — Demand statistics
   - **Task 48** — Salary statistics
-- **Prerequisites:** Phase 4 (`filtered_postings`); finalized `D-01`, `D-02`, `D-03` before `Tasks 46` & `48`; resolve `D-05`, `D-06`, `D-10` during `Task 48`.
+- **Prerequisites:** Phase 4 (`filtered_postings`); finalized `D-01` before `Task 48`; `D-02` resolved; `D-03` **RESOLVED (Option A)** before `Task 46`; resolve `D-05`, `D-06`, `D-10` during `Task 48`.
 - **Expected Modules:** `src/talent_scout/schemas/skills.py`, `src/talent_scout/schemas/analytics.py`, `src/talent_scout/prompts/skill_extraction.py`, `src/talent_scout/nodes/skill_extractor.py`, `src/talent_scout/services/skill_normalization.py`, `src/talent_scout/services/demand_analytics.py`, `src/talent_scout/services/compensation.py`, `src/talent_scout/nodes/analytics.py`.
 - **Offline-First & API Protection:** `Task 45` extraction tests mock Gemini `.with_structured_output(..., include_raw=True)` responses and `.cache/gemini/structured_output.json`. `Tasks 44`, `46`, `47`, `48` run 100% in-memory on cached `.cache/adzuna/*.json` and synthetic `>200` fixtures.
 - **Acceptance Criteria & Phase DoD:**
   1. `>200` postings split deterministically into bounded chunks and merge cleanly without losing records (`degraded_zero` skips extraction).
-  2. Skill normalization enforces `SKILL_ALIAS_MAP_VERSION`, 6-pair literal + folded disjointness, soft-skill `D-03` compliance, duplicate `posting_id` pre-merge, and `posting_count <= total_postings_analysed`.
+  2. Skill normalization enforces `SKILL_ALIAS_MAP_VERSION`, 6-pair literal + folded disjointness, soft-skill `D-03` **Option A** separation (`normalized_soft_skill_counts` kept separate from technical `normalized_skill_counts`), duplicate `posting_id` pre-merge, and `posting_count <= total_postings_analysed`.
   3. Demand & compensation compute exact Bangalore (`52%` disclosed, `94%` truncated) and Austin (`92%` predicted) stats with `NaN`/`inf`/bool rejection, explicit > inferred currency precedence, `currency_mismatch_excluded` in `salary_basis_note`, strict disclosed-only median/IQR, and `0`-posting safety.
 - **Verification:** `tests/unit/test_skill_normalization.py`, `tests/unit/test_demand_stats.py`, `tests/unit/test_compensation_stats.py`, `tests/integration/test_batch_skill_extraction.py`.
 - **Git Checkpoint:** Commit on **`develop`** (`feat: implement batched skill extraction, normalization, demand, and salary analytics`). **Remain on `develop`.**
@@ -200,7 +200,7 @@ Before Phase 2 coding begins, unresolved specification items **`D-01`–`D-11`**
   - **Task 54** — Run notes
   - **Task 55** — JSON and Markdown rendering
   - **Task 56** — Evidence traceability and Adzuna attribution
-- **Prerequisites:** Phase 5 (`Tasks 44–48`); `D-01` & `D-03` schema parity already applied.
+- **Prerequisites:** Phase 5 (`Tasks 44–48`); `D-01` schema parity applied & `D-03` **RESOLVED (Option A — `TalentMarketBrief.soft_skills`)** parity applied.
 - **Expected Modules:** `src/talent_scout/schemas/brief.py`, `src/talent_scout/services/confidence.py`, `src/talent_scout/services/outlook.py`, `src/talent_scout/prompts/brief_synthesis.py`, `src/talent_scout/nodes/brief_generator.py`, `src/talent_scout/services/renderer.py`, `src/talent_scout/nodes/report_renderer.py`, `src/talent_scout/services/runner.py`.
 - **Offline-First & API Protection:** `brief_generator` tests mock Gemini structured output and validate `TalentMarketBrief` against deterministic outputs from `CONFIDENCE_THRESHOLDS.md` and `HIRING_OUTLOOK_RULES.md`.
 - **Acceptance Criteria & Phase DoD:**
@@ -372,7 +372,7 @@ flowchart LR
 ```
 
 ### Critical Architectural Sequencing Notes
-1. **Unnumbered Decision Gate Precedes Code (`D-01`–`D-04`):** Updating `DATA_CONTRACTS.md` (`D-01` daily/weekly periods, `D-03` soft skills), finalizing `D-02` ISO-4217 allowlist approach, and setting `D-04` pagination bounds happen **before** Phase 2/3 coding—and are **not** assigned to `Task 26` (which is solely the Config loader).
+1. **Unnumbered Decision Gate Precedes Code (`D-01`–`D-04`):** Updating `DATA_CONTRACTS.md` (`D-01` daily/weekly periods; `D-03` **RESOLVED — Option A** separate persisted soft skills in `STATE_SCHEMA.md` & `DATA_CONTRACTS.md`), finalizing `D-02` ISO-4217 allowlist approach, and setting `D-04` pagination bounds happen **before** Phase 2/3 coding—and are **not** assigned to `Task 26` (which is solely the Config loader).
 2. **Progressive Schema Implementation (`Task 27` -> `Task 49`):** `Task 27` defines typed `AgentState` (`state.py`) in Phase 2 using forward-compatible contracts populated incrementally across Phase 2 (`HiringRequest`), Phase 3 (`ClarityAssessment`), Phase 4 (`SearchPlan`, `PostingRecord`), Phase 5 (`PostingSkillExtraction`, `DemandStats`, `CompensationStats`), and finalized in Phase 6 (`Task 49`: `TalentMarketBrief`).
 3. **Offline First Through Phase 10, Controlled Live Traffic Only in Phase 11 & Task 84:** All Adzuna/Gemini calls in Phases 2–10 use mocks/cached `.cache/` fixtures; `Task 38` retry/backoff tests run on mocked failures without hitting live Adzuna quota.
 4. **Core Before Stretch Isolation:** `Phase 10` (`Tasks 72–73` `Store`) connects cleanly after `M2` so optional stretch persistence never blocks `P0` sample runs (`Phase 11`) or mandatory documentation (`Phase 12`).
@@ -411,7 +411,7 @@ Every official task ID from **`1` through `86`** is represented **exactly once**
 | **Task 24** | Planning & specs: UI Design (`docs/UI_DESIGN.md`) | Phase 1 | Mandatory doc / `FR-24` UX spec | **COMPLETE** | Task 23 | Streamlit UI specification & HITL flows. |
 | **Task 25** | Phase-wise implementation roadmap with Git workflow | Phase 1 | Mandatory (`P0`) | **NOT YET COMPLETE** *(Pending Review)* | Task 24 | This `docs/IMPLEMENTATION_ROADMAP.md` approved. |
 | **Task 26** | Config loader for API keys and model name | Phase 2 | Mandatory (`P0`) | **PENDING** | Decision Gate (`D-02`) + Task 25 | Typed env loader + secret redaction + offline ISO allowlist (`test_config.py`). |
-| **Task 27** | Typed graph state | Phase 2 | Mandatory (`P0`) | **PENDING** | Decision Gate (`D-03`) + Task 26 | `AgentState` (`state.py`) + replay-safe reducers (`test_state_and_reducers.py`). |
+| **Task 27** | Typed graph state | Phase 2 | Mandatory (`P0`) | **PENDING** | Decision Gate (`D-03` RESOLVED — Option A) + Task 26 | `AgentState` (`state.py`, including `normalized_soft_skill_counts`) + replay-safe reducers (`test_state_and_reducers.py`). |
 | **Task 28** | StateGraph with stub nodes, running end to end | Phase 2 | Mandatory (`P0`) | **PENDING** | Task 27 | `StateGraph` (`graph.py`) executing stub path cleanly offline. |
 | **Task 29** | Compile with MemorySaver checkpointer and thread_id | Phase 2 | Mandatory (`P0`) | **PENDING** | Task 28 | Compiled graph with `MemorySaver()` & thread isolation tests. |
 | **Task 30** | Intake node | Phase 2 | Mandatory (`P0`) | **PENDING** | Tasks 27–29 | `request_intake` (`HiringRequest` -> initial `AgentState`). |
@@ -430,10 +430,10 @@ Every official task ID from **`1` through `86`** is represented **exactly once**
 | **Task 43** | Broaden search, with a maximum of two retries | Phase 4 | Mandatory (`P0`) | **PENDING** | Task 42 + (`D-09`) | `search_broadener` enforces Retry 1 / Retry 2 stage separation & `<=2` cap. |
 | **Task 44** | Batch postings when more than 200 | Phase 5 | Mandatory (`P0`) | **PENDING** | Task 42 + (`D-04`) | Conditional batching edge + chunk splitter for `>200` postings. |
 | **Task 45** | Extract skills per posting using structured output | Phase 5 | Mandatory (`P0`) | **PENDING** | Task 44 | `skill_extractor` using `.with_structured_output(..., include_raw=True)`. |
-| **Task 46** | Merge batches, count skills once per posting, merge spelling variants | Phase 5 | Mandatory (`P0`) | **PENDING** | Task 45 + (`D-03`) | Replay-safe batch merge, `skill_normalization.py`, `<=1` per posting. |
+| **Task 46** | Merge batches, count skills once per posting, merge spelling variants | Phase 5 | Mandatory (`P0`) | **PENDING** | Task 45 + (`D-03` RESOLVED — Option A) | Replay-safe batch merge, `skill_normalization.py` (technical vs. `soft_skills` separated), `<=1` per posting. |
 | **Task 47** | Demand statistics | Phase 5 | Mandatory (`P0`) | **PENDING** | Tasks 41, 46 | Deterministic `DemandStats` (`analysed_count`, recency, top employers). |
 | **Task 48** | Salary statistics | Phase 5 | Mandatory (`P0`) | **PENDING** | Tasks 41, 47 + (`D-01`, `D-02`, `D-05`, `D-06`, `D-10`) | Hardened `CompensationStats` (disclosed median/IQR, period/currency, predicted split). |
-| **Task 49** | Pydantic models for the final brief | Phase 6 | Mandatory (`P0`) | **PENDING** | Tasks 46–48 + (`D-01`, `D-03`) | Final `TalentMarketBrief` (`Sections A–H`), `MarketInsight`, `RunNotes`. |
+| **Task 49** | Pydantic models for the final brief | Phase 6 | Mandatory (`P0`) | **PENDING** | Tasks 46–48 + (`D-01`, `D-03` RESOLVED — Option A) | Final `TalentMarketBrief` (`Sections A–H`, optional `soft_skills`), `MarketInsight`, `RunNotes`. |
 | **Task 50** | Summary generation | Phase 6 | Mandatory (`P0`) | **PENDING** | Task 49 | Grounded 2–3 sentence Section `A` executive summary. |
 | **Task 51** | Insights with confidence and posting count | Phase 6 | Mandatory (`P0`) | **PENDING** | Tasks 49–50 | Section `E` `MarketInsight` list + `CONFIDENCE_THRESHOLDS.md` engine. |
 | **Task 52** | Recommendations | Phase 6 | Mandatory (`P0`) | **PENDING** | Task 51 | Section `F` (`suggested_job_title`, `recommended_salary_band`, `skills_to_emphasize`). |
@@ -526,7 +526,7 @@ The repository operates strictly with **two branches**:
 | --- | --- | --- | --- |
 | **Premature exhaustion of ~22 Adzuna calls** | High | Phases 4, 9, 11, 13 | Mandatory offline mocking through Phase 10; `FR-25` pre-fetch approval (`Task 68`); explicit user sign-off before `Tasks 74–75` & `84`. |
 | **Scope creep from `P1`/`P2`/optional features delaying `P0` or `M2`** | High | Phases 9–10 | Enforce `M1` (`Tasks 26–66`) before Phase 9; `Task 69` (`Stretch` `Send`) and `Task 71` (optional deployment) cannot block `M2` (`Tasks 67, 68, 70`); `Tasks 72–73` (`Stretch` `Store`) stay isolated in Phase 10. |
-| **Contract mismatch on daily/weekly periods or soft skills (`D-01`, `D-03`)** | Medium | Gate -> Phases 4–6 | Resolve `D-01`–`D-04` and update specs in Decision Gate before dependent coding starts. |
+| **Contract mismatch on daily/weekly periods (`D-01`)** *(note: `D-03` resolved via Option A across specs)* | Medium | Gate -> Phases 4–6 | Resolve remaining `D-01` & `D-04` gates and maintain `D-03` Option A contract/state parity before dependent coding starts. |
 | **Treating 92% US predicted pay as employer budgets (`Austin` baseline)** | High | Phase 5, 6, 7, 9 | Separate disclosed vs. predicted counts, disable predicted-only primary medians (`D-10`), enforce predicted-heavy confidence cap (`>25%`). |
 | **94%–100% description truncation causing overconfident skill claims** | Medium | Phases 5, 6, 9 | Deterministic truncation confidence caps (`>=90% -> LOW`, `70–89.9% -> <=MEDIUM`) & explicit UI/Run Notes disclosures. |
 | **In-memory `MemorySaver` state loss on Streamlit process restart** | Low–Medium | Phase 2, 9 | Keep `ui_last_result` cleanly buffered in `st.session_state` for exports and show graceful session-expired recovery prompt. |
