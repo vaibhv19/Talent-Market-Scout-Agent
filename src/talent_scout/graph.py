@@ -8,7 +8,7 @@ or Adzuna API requests occur here.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Literal, cast
 
 from langchain_core.runnables import RunnableConfig
@@ -155,9 +155,56 @@ def route_after_intake(state: AgentState) -> Literal["__end__", "clarity_evaluat
     return "clarity_evaluator"
 
 
-def route_after_clarity(state: AgentState) -> Literal["search_planner", "clarification"]:
-    """Route clear requests directly to planning and ambiguous requests to clarification."""
-    return "search_planner" if state["is_request_clear"] else "clarification"
+def route_after_clarity(
+    state: AgentState,
+) -> Literal["__end__", "search_planner", "clarification"]:
+    """Route clear requests to ``search_planner``, ambiguous to ``clarification``, or ``END``.
+
+    Reads the clarity verdict already stored in ``AgentState`` and validates against
+    missing, non-boolean, or contradictory clarity fields without calling external services.
+    """
+    if not isinstance(state, Mapping):
+        raise TypeError(f"AgentState must be a mapping, got {type(state).__name__}.")
+
+    if state.get("is_fatal_error") is True:
+        return END
+
+    if "is_request_clear" not in state or state["is_request_clear"] is None:
+        raise ValueError("Missing clarity verdict ('is_request_clear') in AgentState.")
+
+    is_clear = state["is_request_clear"]
+    if not isinstance(is_clear, bool):
+        raise TypeError(
+            f"Invalid 'is_request_clear' in AgentState: expected bool, got {type(is_clear).__name__}."
+        )
+
+    questions = state.get("clarification_questions", [])
+    if not isinstance(questions, Sequence) or isinstance(questions, (str, bytes)):
+        raise TypeError(
+            "Invalid 'clarification_questions' in AgentState: expected a sequence of strings."
+        )
+    for question in questions:
+        if not isinstance(question, str) or not question.strip():
+            raise ValueError(
+                "Invalid 'clarification_questions' in AgentState: entries must be non-empty strings."
+            )
+
+    if is_clear:
+        if len(questions) > 0:
+            raise ValueError(
+                "Contradictory clarity state: 'is_request_clear=True' cannot carry clarification_questions."
+            )
+        return "search_planner"
+
+    if len(questions) > 3:
+        raise ValueError(
+            "Invalid clarity state: 'clarification_questions' cannot exceed 3 items."
+        )
+    if state.get("current_stage") == "clarity_evaluator" and len(questions) == 0:
+        raise ValueError(
+            "Invalid clarity state: ambiguous verdict from 'clarity_evaluator' requires 1-3 questions."
+        )
+    return "clarification"
 
 
 def route_after_search_planner(
@@ -233,6 +280,7 @@ def build_graph() -> StateGraph[AgentState]:
         "clarity_evaluator",
         route_after_clarity,
         {
+            END: END,
             "search_planner": "search_planner",
             "clarification": "clarification",
         },
