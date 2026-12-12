@@ -1,5 +1,6 @@
 """Schema contracts and LangGraph state definitions for Talent Market Scout."""
 
+from talent_scout.schemas.request import HiringRequest, WorkMode
 from talent_scout.schemas.state import (
     AgentState,
     AnalysisMode,
@@ -50,6 +51,7 @@ __all__ = [
     "DemandStatsState",
     "ExtractionStatus",
     "HiringOutlookLabel",
+    "HiringRequest",
     "NormalizedSkillCount",
     "PostingRecordSnapshot",
     "PostingRecordState",
@@ -63,6 +65,7 @@ __all__ = [
     "SearchQueryLogEntry",
     "TalentMarketBriefSnapshot",
     "TalentMarketBriefState",
+    "WorkMode",
     "accumulate_non_negative_int",
     "create_initial_state",
     "merge_broadening_history",

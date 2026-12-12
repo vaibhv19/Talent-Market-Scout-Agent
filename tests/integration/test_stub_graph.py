@@ -14,6 +14,7 @@ from talent_scout.graph import (
     build_graph,
     build_thread_config,
     compile_graph,
+    route_after_search_planner,
 )
 from talent_scout.schemas import create_initial_state
 
@@ -247,12 +248,9 @@ def test_optional_plan_approval_and_fatal_error_routes() -> None:
         }
     )
     fatal_nodes, fatal_final = _trace_nodes(fatal_initial)
-    assert fatal_nodes == [
-        "request_intake",
-        "clarity_evaluator",
-        "search_planner",
-    ]
+    assert fatal_nodes == ["request_intake"]
     assert fatal_final["is_fatal_error"] is True
+    assert route_after_search_planner(fatal_initial) == END
 
 
 def test_deterministic_repeated_execution_produces_identical_outputs() -> None:
@@ -262,6 +260,7 @@ def test_deterministic_repeated_execution_produces_identical_outputs() -> None:
             {
                 "role": "Engineer",
                 "location": "Texas",
+                "started_at": "2026-12-13T00:00:00+00:00",
                 "warnings": ["existing warning"],
                 "run_notes": [
                     {"event_id": "seed_1", "stage": "test", "message": "seeded note"}
@@ -275,6 +274,7 @@ def test_deterministic_repeated_execution_produces_identical_outputs() -> None:
             {
                 "role": "Engineer",
                 "location": "Texas",
+                "started_at": "2026-12-13T00:00:00+00:00",
                 "warnings": ["existing warning"],
                 "run_notes": [
                     {"event_id": "seed_1", "stage": "test", "message": "seeded note"}

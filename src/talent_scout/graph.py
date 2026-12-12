@@ -18,6 +18,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, StateSnapshot
 
+from talent_scout.nodes.request_intake import request_intake_node
 from talent_scout.schemas.state import AgentState
 
 WORKFLOW_NODE_NAMES: tuple[str, ...] = (
@@ -51,19 +52,8 @@ _FORBIDDEN_CONFIG_KEYS: frozenset[str] = frozenset(
 
 
 # ---------------------------------------------------------------------------
-# Lightweight Deterministic Stub Nodes (Task 28)
+# Lightweight Deterministic Stub Nodes (Task 28; request_intake wired in Task 30)
 # ---------------------------------------------------------------------------
-
-
-def request_intake_stub(state: AgentState) -> dict[str, object]:
-    """Stub for ``request_intake`` (Task 30): transitions stage/status without mutating inputs."""
-    next_status = state["run_status"]
-    if next_status in ("initialized", "awaiting_clarification", "awaiting_plan_approval"):
-        next_status = "running"
-    return {
-        "current_stage": "intake",
-        "run_status": next_status,
-    }
 
 
 def clarity_evaluator_stub(state: AgentState) -> dict[str, object]:
@@ -166,6 +156,13 @@ def report_renderer_stub(state: AgentState) -> dict[str, object]:
 # ---------------------------------------------------------------------------
 
 
+def route_after_intake(state: AgentState) -> Literal["__end__", "clarity_evaluator"]:
+    """Terminate cleanly on fatal intake validation failures; else evaluate request clarity."""
+    if state["is_fatal_error"]:
+        return END
+    return "clarity_evaluator"
+
+
 def route_after_clarity(state: AgentState) -> Literal["search_planner", "clarification"]:
     """Route clear requests directly to planning and ambiguous requests to clarification."""
     return "search_planner" if state["is_request_clear"] else "clarification"
@@ -218,7 +215,7 @@ def build_graph() -> StateGraph[AgentState]:
     """Construct the uncompiled Talent Market Scout ``StateGraph`` over ``AgentState``."""
     builder: StateGraph[AgentState] = StateGraph(AgentState)
 
-    builder.add_node("request_intake", request_intake_stub)
+    builder.add_node("request_intake", request_intake_node)
     builder.add_node("clarity_evaluator", clarity_evaluator_stub)
     builder.add_node("clarification", clarification_stub)
     builder.add_node("search_planner", search_planner_stub)
@@ -232,7 +229,14 @@ def build_graph() -> StateGraph[AgentState]:
     builder.add_node("report_renderer", report_renderer_stub)
 
     builder.add_edge(START, "request_intake")
-    builder.add_edge("request_intake", "clarity_evaluator")
+    builder.add_conditional_edges(
+        "request_intake",
+        route_after_intake,
+        {
+            END: END,
+            "clarity_evaluator": "clarity_evaluator",
+        },
+    )
     builder.add_conditional_edges(
         "clarity_evaluator",
         route_after_clarity,
