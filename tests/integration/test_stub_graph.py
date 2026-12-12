@@ -100,7 +100,6 @@ def test_default_initial_state_executes_bounded_broadening_to_degraded_zero() ->
     assert executed_nodes == [
         "request_intake",
         "clarity_evaluator",
-        "clarification",
         "search_planner",
         "job_fetcher",
         "post_filter",

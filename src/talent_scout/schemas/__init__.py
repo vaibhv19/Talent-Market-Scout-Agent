@@ -1,5 +1,6 @@
 """Schema contracts and LangGraph state definitions for Talent Market Scout."""
 
+from talent_scout.schemas.clarity import ClarityAssessment
 from talent_scout.schemas.request import HiringRequest, WorkMode
 from talent_scout.schemas.state import (
     AgentState,
@@ -43,6 +44,7 @@ __all__ = [
     "AnalysisMode",
     "AppliedPreferences",
     "BroadeningHistoryEntry",
+    "ClarityAssessment",
     "CompensationStatsSnapshot",
     "CompensationStatsState",
     "ConfidenceFactorsDict",
