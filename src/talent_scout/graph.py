@@ -18,6 +18,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, StateSnapshot
 
+from talent_scout.nodes.clarification import clarification_node
 from talent_scout.nodes.clarity_evaluator import clarity_evaluator_node
 from talent_scout.nodes.request_intake import request_intake_node
 from talent_scout.schemas.state import AgentState
@@ -53,17 +54,8 @@ _FORBIDDEN_CONFIG_KEYS: frozenset[str] = frozenset(
 
 
 # ---------------------------------------------------------------------------
-# Lightweight Deterministic Stub Nodes (Task 28; intake & clarity wired in Tasks 30-31)
+# Lightweight Deterministic Stub Nodes (Task 28; intake/clarity/clarify Tasks 30-33)
 # ---------------------------------------------------------------------------
-
-
-def clarification_stub(state: AgentState) -> dict[str, object]:
-    """Stub for ``clarification`` (Tasks 33-35): passes through without interrupt logic."""
-    return {
-        "current_stage": "clarification",
-        "effective_role": state["effective_role"] or state["role"],
-        "effective_location": state["effective_location"] or state["location"],
-    }
 
 
 def search_planner_stub(state: AgentState) -> dict[str, object]:
@@ -256,7 +248,7 @@ def build_graph() -> StateGraph[AgentState]:
 
     builder.add_node("request_intake", request_intake_node)
     builder.add_node("clarity_evaluator", clarity_evaluator_node)
-    builder.add_node("clarification", clarification_stub)
+    builder.add_node("clarification", clarification_node)
     builder.add_node("search_planner", search_planner_stub)
     builder.add_node("search_approval", search_approval_stub)
     builder.add_node("job_fetcher", job_fetcher_stub)

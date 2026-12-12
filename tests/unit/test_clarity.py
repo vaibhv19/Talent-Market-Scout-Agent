@@ -226,11 +226,10 @@ def test_graph_clear_vs_ambiguous_flows_end_to_end() -> None:
         )
         for name in chunk.keys()
     ]
-    assert ambiguous_trace[:4] == [
+    assert ambiguous_trace == [
         "request_intake",
         "clarity_evaluator",
-        "clarification",
-        "search_planner",
+        "__interrupt__",
     ]
     ambiguous_final = compiled.invoke(
         ambiguous_input,
@@ -238,7 +237,7 @@ def test_graph_clear_vs_ambiguous_flows_end_to_end() -> None:
     )
     assert ambiguous_final["is_request_clear"] is False
     assert 1 <= len(ambiguous_final["clarification_questions"]) <= 3
-    assert ambiguous_final["run_status"] == "degraded_completed"
+    assert "__interrupt__" in ambiguous_final
 
 
 def test_intake_then_clarity_evaluator_chaining_preserves_normalized_scope() -> None:

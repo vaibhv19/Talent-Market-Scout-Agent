@@ -141,23 +141,24 @@ def test_compiled_graph_routes_clear_and_ambiguous_with_thread_isolation() -> No
         for chunk in compiled.stream(ambiguous_input, config=ambiguous_cfg)
         for name in chunk.keys()
     ]
-    assert ambiguous_trace[:4] == [
+    assert ambiguous_trace == [
         "request_intake",
         "clarity_evaluator",
-        "clarification",
-        "search_planner",
+        "__interrupt__",
     ]
-    assert ambiguous_trace[-2:] == ["brief_generator", "report_renderer"]
 
     clear_snap = get_thread_state(compiled, config=clear_cfg)
     ambiguous_snap = get_thread_state(compiled, config=ambiguous_cfg)
     assert clear_snap.values["is_request_clear"] is True
     assert clear_snap.values["clarification_questions"] == []
     assert clear_snap.values["run_status"] == "completed"
+    assert clear_snap.next == ()
 
     assert ambiguous_snap.values["is_request_clear"] is False
     assert len(ambiguous_snap.values["clarification_questions"]) == 3
-    assert ambiguous_snap.values["run_status"] == "degraded_completed"
+    assert ambiguous_snap.next == ("clarification",)
+    assert len(ambiguous_snap.tasks) == 1
+    assert len(ambiguous_snap.tasks[0].interrupts) == 1
 
 
 def test_intake_fatal_error_still_terminates_at_end_without_clarity_routing() -> None:
