@@ -88,6 +88,14 @@ from talent_scout.services.location_resolver import (
     UnsupportedCountryError,
     resolve_location_and_country,
 )
+from talent_scout.services.recommendations import (
+    MAX_RECOMMENDED_SKILLS,
+    MIN_DISCLOSED_RECORDS_FOR_BAND,
+    build_hiring_recommendations,
+    build_recommended_salary_band,
+    build_suggested_job_title,
+    select_skills_to_emphasize,
+)
 from talent_scout.services.skill_normalization import (
     AMBIGUOUS_SKILL_TOKENS,
     EXACT_SKILL_ALIASES,
@@ -150,7 +158,9 @@ __all__ = [
     "LOCATION_EXPANSION_HIERARCHY",
     "LocationResolutionError",
     "MAX_BROADENING_RETRIES",
+    "MAX_RECOMMENDED_SKILLS",
     "MAX_UNBATCHED_POSTINGS",
+    "MIN_DISCLOSED_RECORDS_FOR_BAND",
     "NormalizedPostingSalary",
     "PARENT_DISCIPLINE_MAP",
     "PostingBatch",
@@ -177,6 +187,9 @@ __all__ = [
     "bind_adzuna_tool_to_model",
     "build_deterministic_insights",
     "build_deterministic_summary_fallback",
+    "build_hiring_recommendations",
+    "build_recommended_salary_band",
+    "build_suggested_job_title",
     "classify_compensation_consistency",
     "classify_demand_consistency",
     "classify_insight_confidence",
@@ -212,6 +225,7 @@ __all__ = [
     "resolve_location_and_country",
     "route_extraction_mode",
     "select_next_broadening_step",
+    "select_skills_to_emphasize",
     "split_postings_into_batches",
     "strip_optional_seniority_modifiers",
 ]
