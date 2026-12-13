@@ -13,6 +13,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from talent_scout.schemas.state import AgentState, RunNoteEvent
+from talent_scout.services.batching import requires_batching, split_postings_into_batches
 from talent_scout.services.dedup import deduplicate_postings, flatten_retrieval_batches
 from talent_scout.services.filtering import filter_state_postings
 from talent_scout.services.sufficiency import assess_postings_sufficiency
@@ -37,9 +38,11 @@ def post_filter_node(state: AgentState) -> dict[str, object]:
     ):
         existing_filtered = list(state.get("filtered_postings") or ())
         filtered_count = len(existing_filtered)
+        batch_plan = split_postings_into_batches(existing_filtered)
         updates: dict[str, object] = {
             "current_stage": "post_filter",
-            "batch_mode_required": filtered_count > 200,
+            "batch_mode_required": requires_batching(filtered_count),
+            "skill_batches_total": batch_plan.total_batches,
         }
         if state.get("is_sufficient_postings"):
             updates["analysis_mode"] = state.get("analysis_mode") or "normal"
@@ -53,6 +56,7 @@ def post_filter_node(state: AgentState) -> dict[str, object]:
     filter_result = filter_state_postings(dedup_result.deduped_postings, state)
 
     filtered_count = len(filter_result.filtered_postings)
+    batch_plan = split_postings_into_batches(filter_result.filtered_postings)
     assessment = assess_postings_sufficiency(
         filtered_count=filtered_count,
         retry_count=retry_count,
@@ -90,7 +94,8 @@ def post_filter_node(state: AgentState) -> dict[str, object]:
         "is_sufficient_postings": assessment.is_sufficient,
         "insufficiency_reason": assessment.insufficiency_reason,
         "degraded_mode": assessment.degraded_mode,
-        "batch_mode_required": filtered_count > 200,
+        "batch_mode_required": batch_plan.batch_mode_required,
+        "skill_batches_total": batch_plan.total_batches,
     }
 
     if assessment.analysis_mode is not None:

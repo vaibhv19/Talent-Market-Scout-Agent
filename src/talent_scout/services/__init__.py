@@ -1,5 +1,15 @@
 """Deterministic domain and integration services for Talent Market Scout."""
 
+from talent_scout.services.batching import (
+    DEFAULT_EXTRACTION_BATCH_SIZE,
+    MAX_UNBATCHED_POSTINGS,
+    BatchPlan,
+    ExtractionBatchRoute,
+    PostingBatch,
+    requires_batching,
+    route_extraction_mode,
+    split_postings_into_batches,
+)
 from talent_scout.services.broadening import (
     LOCATION_EXPANSION_HIERARCHY,
     PARENT_DISCIPLINE_MAP,
@@ -52,18 +62,24 @@ from talent_scout.services.sufficiency import (
 )
 
 __all__ = [
+    "BatchPlan",
+    "BroadeningCandidate",
     "COUNTRY_DEFAULT_CURRENCY",
+    "DEFAULT_EXTRACTION_BATCH_SIZE",
     "DEFAULT_GEMINI_MAX_RETRIES",
     "DEFAULT_GEMINI_TIMEOUT_SECONDS",
     "DeduplicationResult",
     "EssentialConstraints",
+    "ExtractionBatchRoute",
     "FilteredOutPosting",
     "FilteringResult",
     "LLMConfigurationError",
     "LOCATION_EXPANSION_HIERARCHY",
     "LocationResolutionError",
     "MAX_BROADENING_RETRIES",
+    "MAX_UNBATCHED_POSTINGS",
     "PARENT_DISCIPLINE_MAP",
+    "PostingBatch",
     "QuerySignature",
     "ResolvedLocation",
     "SAFE_ROLE_SYNONYMS",
@@ -71,7 +87,6 @@ __all__ = [
     "SufficiencyAction",
     "SufficiencyAssessment",
     "UnsupportedCountryError",
-    "BroadeningCandidate",
     "assess_postings_sufficiency",
     "bind_adzuna_tool_to_model",
     "collect_executed_query_signatures",
@@ -87,7 +102,10 @@ __all__ = [
     "lookup_parent_discipline",
     "lookup_safe_synonyms",
     "query_signature",
+    "requires_batching",
     "resolve_location_and_country",
+    "route_extraction_mode",
     "select_next_broadening_step",
+    "split_postings_into_batches",
     "strip_optional_seniority_modifiers",
 ]
