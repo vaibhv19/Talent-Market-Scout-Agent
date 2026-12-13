@@ -13,6 +13,13 @@ from talent_scout.nodes.clarity_evaluator import (
     clarity_evaluator_node,
     evaluate_request_clarity,
 )
+from talent_scout.nodes.job_fetcher import (
+    build_job_fetcher_prompt,
+    build_retrieval_key,
+    extract_and_validate_tool_call,
+    job_fetcher_node,
+    make_job_fetcher_node,
+)
 from talent_scout.nodes.request_intake import request_intake_node
 from talent_scout.nodes.search_planner import (
     build_deterministic_search_plan,
@@ -28,10 +35,15 @@ __all__ = [
     "assess_clarification_answer",
     "build_clarification_interrupt_payload",
     "build_deterministic_search_plan",
+    "build_job_fetcher_prompt",
+    "build_retrieval_key",
     "clarification_node",
     "clarity_evaluator_node",
     "evaluate_request_clarity",
+    "extract_and_validate_tool_call",
     "generate_search_plan_with_llm",
+    "job_fetcher_node",
+    "make_job_fetcher_node",
     "make_search_planner_node",
     "normalize_clarification_resume_payload",
     "request_intake_node",

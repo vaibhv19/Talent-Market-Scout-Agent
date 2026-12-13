@@ -8,8 +8,8 @@ or Adzuna API requests occur here.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from typing import Literal, cast
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, Literal, cast
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -23,6 +23,7 @@ from talent_scout.nodes.clarification import (
     normalize_clarification_resume_payload,
 )
 from talent_scout.nodes.clarity_evaluator import clarity_evaluator_node
+from talent_scout.nodes.job_fetcher import job_fetcher_node, make_job_fetcher_node
 from talent_scout.nodes.request_intake import request_intake_node
 from talent_scout.nodes.search_planner import search_planner_node
 from talent_scout.schemas.state import AgentState
@@ -67,14 +68,6 @@ def search_approval_stub(state: AgentState) -> dict[str, object]:
     updates: dict[str, object] = {"current_stage": "search_approval"}
     if state["plan_approved"] is False:
         updates["run_status"] = "cancelled"
-    return updates
-
-
-def job_fetcher_stub(state: AgentState) -> dict[str, object]:
-    """Stub for ``job_fetcher`` (Task 40): offline no-op preserving retrieval state."""
-    updates: dict[str, object] = {"current_stage": "job_fetcher"}
-    if state["is_fatal_error"]:
-        updates["run_status"] = "failed"
     return updates
 
 
@@ -241,16 +234,31 @@ def route_after_post_filter(
 # ---------------------------------------------------------------------------
 
 
-def build_graph() -> StateGraph[AgentState]:
+def build_graph(
+    *,
+    bound_model: Any | None = None,
+    adzuna_tool: Any | None = None,
+    job_fetcher: Callable[[AgentState], dict[str, object]] | None = None,
+) -> StateGraph[AgentState]:
     """Construct the uncompiled Talent Market Scout ``StateGraph`` over ``AgentState``."""
     builder: StateGraph[AgentState] = StateGraph(AgentState)
+
+    active_job_fetcher = (
+        job_fetcher
+        if job_fetcher is not None
+        else (
+            make_job_fetcher_node(bound_model=bound_model, adzuna_tool=adzuna_tool)
+            if (bound_model is not None or adzuna_tool is not None)
+            else job_fetcher_node
+        )
+    )
 
     builder.add_node("request_intake", request_intake_node)
     builder.add_node("clarity_evaluator", clarity_evaluator_node)
     builder.add_node("clarification", clarification_node)
     builder.add_node("search_planner", search_planner_node)
     builder.add_node("search_approval", search_approval_stub)
-    builder.add_node("job_fetcher", job_fetcher_stub)
+    builder.add_node("job_fetcher", active_job_fetcher)
     builder.add_node("post_filter", post_filter_stub)
     builder.add_node("search_broadener", search_broadener_stub)
     builder.add_node("skill_extractor", skill_extractor_stub)
@@ -320,14 +328,24 @@ def build_graph() -> StateGraph[AgentState]:
     return builder
 
 
-def compile_graph(checkpointer: BaseCheckpointSaver | None = None) -> CompiledStateGraph:
+def compile_graph(
+    checkpointer: BaseCheckpointSaver | None = None,
+    *,
+    bound_model: Any | None = None,
+    adzuna_tool: Any | None = None,
+    job_fetcher: Callable[[AgentState], dict[str, object]] | None = None,
+) -> CompiledStateGraph:
     """Compile the ``StateGraph`` with an active ``MemorySaver`` checkpointer.
 
     When ``checkpointer`` is omitted, creates a fresh ``MemorySaver()`` instance scoped
     to the returned compiled graph so unrelated callers never share global state.
     """
     active_checkpointer = checkpointer if checkpointer is not None else MemorySaver()
-    return build_graph().compile(checkpointer=active_checkpointer)
+    return build_graph(
+        bound_model=bound_model,
+        adzuna_tool=adzuna_tool,
+        job_fetcher=job_fetcher,
+    ).compile(checkpointer=active_checkpointer)
 
 
 def build_thread_config(thread_id: str) -> RunnableConfig:

@@ -10,15 +10,16 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from langchain_core.tools import BaseTool
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 from talent_scout.config.settings import DEFAULT_GEMINI_MODEL, Settings, load_settings
-from talent_scout.tools.adzuna_client import AdzunaClient
-from talent_scout.tools.adzuna_tool import create_adzuna_search_tool
 from talent_scout.utils.redaction import redact_secrets
+
+if TYPE_CHECKING:
+    from talent_scout.tools.adzuna_client import AdzunaClient
 
 DEFAULT_GEMINI_TIMEOUT_SECONDS = 60.0
 DEFAULT_GEMINI_MAX_RETRIES = 1
@@ -83,7 +84,12 @@ def bind_adzuna_tool_to_model(
     if not callable(bind_fn):
         raise LLMConfigurationError("Provided model does not implement .bind_tools(...).")
 
-    primary_tool = adzuna_tool or create_adzuna_search_tool(client=client, settings=settings)
+    if adzuna_tool is not None:
+        primary_tool = adzuna_tool
+    else:
+        from talent_scout.tools.adzuna_tool import create_adzuna_search_tool
+
+        primary_tool = create_adzuna_search_tool(client=client, settings=settings)
     tools: list[BaseTool] = [primary_tool, *extra_tools]
     if tool_choice is not None:
         return bind_fn(tools, tool_choice=tool_choice)
@@ -101,11 +107,21 @@ def create_bound_adzuna_model(
 ) -> tuple[Any, BaseTool]:
     """Create ``(bound_model, adzuna_tool)`` ready for ``job_fetcher`` execution."""
     active_settings = settings if settings is not None else load_settings()
-    active_client = client if client is not None else AdzunaClient(settings=active_settings)
-    active_tool = adzuna_tool or create_adzuna_search_tool(
-        client=active_client,
-        settings=active_settings,
-    )
+    if client is not None:
+        active_client = client
+    else:
+        from talent_scout.tools.adzuna_client import AdzunaClient
+
+        active_client = AdzunaClient(settings=active_settings)
+    if adzuna_tool is not None:
+        active_tool = adzuna_tool
+    else:
+        from talent_scout.tools.adzuna_tool import create_adzuna_search_tool
+
+        active_tool = create_adzuna_search_tool(
+            client=active_client,
+            settings=active_settings,
+        )
     active_model = model if model is not None else create_gemini_chat_model(
         active_settings,
         model_cls=model_cls,
