@@ -1,11 +1,14 @@
-"""Offline-testable Adzuna Jobs Search HTTP client and normalizer (Task 37).
+"""Offline-testable Adzuna Jobs Search HTTP client, retry engine, and normalizer (Tasks 37–38).
 
 Aligned with ``docs/DATA_CONTRACTS.md`` §2C, ``docs/NORMALIZATION_RULES.md`` §2.1–2.3,
-and ``Decision D-01`` / ``Decision D-04``:
+and ``Decision D-01`` / ``Decision D-04`` / ``IMPLEMENTATION_ROADMAP.md`` Task 38:
 - Reads credentials via ``Settings`` without hardcoding or leaking secrets.
 - Enforces single-page retrieval (``page == 1``, ``results_per_page <= 50``) and
   pre-validates ``SearchPlan`` / ``country_code`` before making any HTTP call.
-- Performs exactly one HTTP GET attempt with zero automatic retries (Task 38 scope).
+- Applies bounded exponential backoff ONLY to transient errors (network errors,
+  timeouts, HTTP 429, and HTTP 5xx), repeating identical request parameters.
+- Keeps automatic retries disabled by default in ``development`` unless explicitly
+  configured, protecting limited Adzuna development quota (~22 calls remaining).
 - Normalizes Adzuna payloads into ``PostingRecord`` without inventing missing values
   and maps ``salary_period`` across the six approved values (default ``"unknown"``).
 """
@@ -15,10 +18,11 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 import math
-from typing import Any
+import time
+from typing import Any, TypeVar
 from urllib.parse import urlparse
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 import requests
 
 from talent_scout.config.currencies import is_verified_iso_currency
@@ -42,7 +46,13 @@ from talent_scout.utils.redaction import redact_secrets
 
 ADZUNA_API_BASE_URL = "https://api.adzuna.com/v1/api/jobs"
 DEFAULT_ADZUNA_TIMEOUT_SECONDS = 30.0
+DEFAULT_ADZUNA_MAX_RETRIES = 3
+MAX_ALLOWED_ADZUNA_RETRIES = 5
+DEFAULT_ADZUNA_INITIAL_DELAY_SECONDS = 1.0
+DEFAULT_ADZUNA_BACKOFF_MULTIPLIER = 2.0
+DEFAULT_ADZUNA_MAX_DELAY_SECONDS = 8.0
 _TRUNCATION_SUFFIXES: tuple[str, ...] = ("...", "…", "[...]")
+_T = TypeVar("_T")
 
 _SALARY_PERIOD_ALIASES: dict[str, SalaryPeriod] = {
     "hour": "hourly",
@@ -124,6 +134,7 @@ class AdzunaClientError(RuntimeError):
         status_code: int | None = None,
         is_transient: bool = False,
         country_code: str | None = None,
+        attempts_made: int = 1,
         secrets: tuple[str, ...] = (),
     ) -> None:
         safe_message = redact_secrets(message, secrets)
@@ -131,6 +142,7 @@ class AdzunaClientError(RuntimeError):
         self.status_code = status_code
         self.is_transient = is_transient
         self.country_code = country_code
+        self.attempts_made = attempts_made
 
 
 class AdzunaRequestValidationError(AdzunaClientError):
@@ -518,12 +530,151 @@ def parse_adzuna_search_response(
 
 
 # ---------------------------------------------------------------------------
-# Adzuna HTTP Client (Task 37 — Single Attempt, No Retries, D-04 Bounded)
+# Bounded Exponential-Backoff Retry Policy & Helpers (Task 38)
+# ---------------------------------------------------------------------------
+
+
+class RetryPolicy(BaseModel):
+    """Bounded exponential-backoff policy for transient Adzuna HTTP/network errors."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    max_retries: int = Field(
+        default=DEFAULT_ADZUNA_MAX_RETRIES,
+        ge=0,
+        le=MAX_ALLOWED_ADZUNA_RETRIES,
+    )
+    initial_delay_seconds: float = Field(
+        default=DEFAULT_ADZUNA_INITIAL_DELAY_SECONDS,
+        ge=0.0,
+        le=60.0,
+    )
+    backoff_multiplier: float = Field(
+        default=DEFAULT_ADZUNA_BACKOFF_MULTIPLIER,
+        ge=1.0,
+        le=10.0,
+    )
+    max_delay_seconds: float = Field(
+        default=DEFAULT_ADZUNA_MAX_DELAY_SECONDS,
+        ge=0.0,
+        le=120.0,
+    )
+
+    @field_validator("max_retries", mode="before")
+    @classmethod
+    def _reject_bool_max_retries(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("max_retries cannot be a boolean.")
+        return value
+
+    @field_validator(
+        "initial_delay_seconds",
+        "backoff_multiplier",
+        "max_delay_seconds",
+        mode="before",
+    )
+    @classmethod
+    def _reject_bool_or_non_finite_floats(cls, value: object, info: object) -> object:
+        field_name = getattr(info, "field_name", "delay")
+        if isinstance(value, bool):
+            raise ValueError(f"{field_name} cannot be a boolean.")
+        if isinstance(value, (int, float)) and not math.isfinite(float(value)):
+            raise ValueError(f"{field_name} must be finite.")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_delay_order(self) -> RetryPolicy:
+        if self.max_delay_seconds < self.initial_delay_seconds:
+            raise ValueError(
+                f"max_delay_seconds ({self.max_delay_seconds}) must be >= "
+                f"initial_delay_seconds ({self.initial_delay_seconds})."
+            )
+        return self
+
+
+NO_RETRY_POLICY = RetryPolicy(
+    max_retries=0,
+    initial_delay_seconds=DEFAULT_ADZUNA_INITIAL_DELAY_SECONDS,
+    backoff_multiplier=DEFAULT_ADZUNA_BACKOFF_MULTIPLIER,
+    max_delay_seconds=DEFAULT_ADZUNA_MAX_DELAY_SECONDS,
+)
+
+DEFAULT_ADZUNA_RETRY_POLICY = RetryPolicy(
+    max_retries=DEFAULT_ADZUNA_MAX_RETRIES,
+    initial_delay_seconds=DEFAULT_ADZUNA_INITIAL_DELAY_SECONDS,
+    backoff_multiplier=DEFAULT_ADZUNA_BACKOFF_MULTIPLIER,
+    max_delay_seconds=DEFAULT_ADZUNA_MAX_DELAY_SECONDS,
+)
+
+
+def compute_backoff_delay(
+    retry_attempt: int,
+    *,
+    initial_delay_seconds: float = DEFAULT_ADZUNA_INITIAL_DELAY_SECONDS,
+    backoff_multiplier: float = DEFAULT_ADZUNA_BACKOFF_MULTIPLIER,
+    max_delay_seconds: float = DEFAULT_ADZUNA_MAX_DELAY_SECONDS,
+) -> float:
+    """Return deterministic exponential backoff delay in seconds for 1-based *retry_attempt*."""
+    if isinstance(retry_attempt, bool) or not isinstance(retry_attempt, int) or retry_attempt < 1:
+        raise ValueError("retry_attempt must be an integer >= 1.")
+    raw_delay = float(initial_delay_seconds) * (float(backoff_multiplier) ** (retry_attempt - 1))
+    return min(raw_delay, float(max_delay_seconds))
+
+
+def is_retryable_adzuna_error(exc: BaseException) -> bool:
+    """Return True strictly for transient ``AdzunaClientError`` instances."""
+    return isinstance(exc, AdzunaClientError) and bool(exc.is_transient)
+
+
+def execute_with_retry(
+    operation: Callable[[], _T],
+    *,
+    policy: RetryPolicy,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    secrets: tuple[str, ...] = (),
+) -> _T:
+    """Execute *operation* with bounded exponential backoff on transient ``AdzunaClientError``s."""
+    total_attempts_allowed = 1 + policy.max_retries
+    for attempt_idx in range(1, total_attempts_allowed + 1):
+        try:
+            return operation()
+        except AdzunaClientError as exc:
+            exc.attempts_made = attempt_idx
+            if not is_retryable_adzuna_error(exc):
+                raise
+            if attempt_idx > policy.max_retries:
+                if policy.max_retries == 0:
+                    raise
+                exhaustion_msg = (
+                    f"{exc} (exhausted {policy.max_retries} retries across {attempt_idx} attempts)"
+                )
+                raise type(exc)(
+                    exhaustion_msg,
+                    status_code=exc.status_code,
+                    is_transient=True,
+                    country_code=exc.country_code,
+                    attempts_made=attempt_idx,
+                    secrets=secrets,
+                ) from None
+
+            delay = compute_backoff_delay(
+                attempt_idx,
+                initial_delay_seconds=policy.initial_delay_seconds,
+                backoff_multiplier=policy.backoff_multiplier,
+                max_delay_seconds=policy.max_delay_seconds,
+            )
+            sleep_fn(delay)
+
+    raise AssertionError("Unreachable retry loop state.")
+
+
+# ---------------------------------------------------------------------------
+# Adzuna HTTP Client (Tasks 37–38 — Bounded Retry, D-04 Single-Page)
 # ---------------------------------------------------------------------------
 
 
 class AdzunaClient:
-    """Synchronous, D-04-bounded Adzuna Jobs Search client with credential redaction."""
+    """Synchronous, D-04-bounded Adzuna Jobs Search client with retry and secret redaction."""
 
     def __init__(
         self,
@@ -533,6 +684,10 @@ class AdzunaClient:
         base_url: str = ADZUNA_API_BASE_URL,
         http_get: Callable[..., Any] | None = None,
         session: requests.Session | None = None,
+        retry_policy: RetryPolicy | None = None,
+        max_retries: int | None = None,
+        enable_retries: bool | None = None,
+        sleep_fn: Callable[[float], None] = time.sleep,
     ) -> None:
         if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)):
             raise AdzunaRequestValidationError("timeout_seconds must be a positive finite number.")
@@ -547,11 +702,64 @@ class AdzunaClient:
         if parsed_base.scheme.lower() != "https" or not parsed_base.netloc:
             raise AdzunaRequestValidationError("base_url must use https:// with a valid host.")
 
-        self._settings = settings if settings is not None else load_settings()
+        if not callable(sleep_fn):
+            raise AdzunaRequestValidationError("sleep_fn must be callable.")
+
+        resolved_settings = settings if settings is not None else load_settings()
+        resolved_policy = self._resolve_retry_policy(
+            settings=resolved_settings,
+            retry_policy=retry_policy,
+            max_retries=max_retries,
+            enable_retries=enable_retries,
+        )
+
+        self._settings = resolved_settings
         self._timeout_seconds = timeout_val
         self._base_url = cleaned_base
         self._http_get = http_get
         self._session = session
+        self._retry_policy = resolved_policy
+        self._sleep_fn = sleep_fn
+
+    @staticmethod
+    def _resolve_retry_policy(
+        *,
+        settings: Settings,
+        retry_policy: RetryPolicy | None,
+        max_retries: int | None,
+        enable_retries: bool | None,
+    ) -> RetryPolicy:
+        if retry_policy is not None and max_retries is not None:
+            raise AdzunaRequestValidationError(
+                "Specify either retry_policy or max_retries, not both."
+            )
+        if enable_retries is False and (
+            (retry_policy is not None and retry_policy.max_retries > 0)
+            or (max_retries is not None and max_retries > 0)
+        ):
+            raise AdzunaRequestValidationError(
+                "enable_retries=False conflicts with positive max_retries/retry_policy."
+            )
+        if enable_retries is False:
+            return NO_RETRY_POLICY
+        if retry_policy is not None:
+            if not isinstance(retry_policy, RetryPolicy):
+                try:
+                    return RetryPolicy.model_validate(retry_policy)
+                except ValidationError as exc:
+                    raise AdzunaRequestValidationError(f"Invalid retry_policy: {exc}") from None
+            return retry_policy
+        if max_retries is not None:
+            try:
+                return RetryPolicy(max_retries=max_retries)
+            except ValidationError as exc:
+                raise AdzunaRequestValidationError(f"Invalid max_retries: {exc}") from None
+        if enable_retries is True:
+            return DEFAULT_ADZUNA_RETRY_POLICY
+        # Automatic retries remain disabled in development by default to protect Adzuna quota.
+        if settings.app_env.strip().lower() == "development":
+            return NO_RETRY_POLICY
+        return DEFAULT_ADZUNA_RETRY_POLICY
 
     @property
     def timeout_seconds(self) -> float:
@@ -560,6 +768,10 @@ class AdzunaClient:
     @property
     def base_url(self) -> str:
         return self._base_url
+
+    @property
+    def retry_policy(self) -> RetryPolicy:
+        return self._retry_policy
 
     def _secrets(self) -> tuple[str, ...]:
         return self._settings.secret_values()
@@ -651,19 +863,16 @@ class AdzunaClient:
         )
         return getter(endpoint, params=params, timeout=self._timeout_seconds)
 
-    def fetch_postings(
+    def _fetch_once(
         self,
-        plan: SearchPlan | Mapping[str, object],
         *,
-        page: int = D04_MAX_PAGES_PER_ATTEMPT,
-        retrieval_key: str | None = None,
+        validated_plan: SearchPlan,
+        endpoint: str,
+        params: Mapping[str, str | int],
+        page: int,
+        retrieval_key: str | None,
+        secrets: tuple[str, ...],
     ) -> AdzunaSearchResult:
-        """Execute a single unretried Adzuna GET request and return normalized postings."""
-        secrets = self._secrets()
-        validated_plan = self._validate_plan_and_page(plan, page=page)
-        endpoint = self.build_endpoint(validated_plan.country_code, page=page)
-        params = self.build_request_params(validated_plan)
-
         try:
             response = self._dispatch_get(endpoint, params=params)
         except requests.Timeout as exc:
@@ -741,5 +950,32 @@ class AdzunaClient:
             plan=validated_plan,
             page=page,
             retrieval_key=retrieval_key,
+            secrets=secrets,
+        )
+
+    def fetch_postings(
+        self,
+        plan: SearchPlan | Mapping[str, object],
+        *,
+        page: int = D04_MAX_PAGES_PER_ATTEMPT,
+        retrieval_key: str | None = None,
+    ) -> AdzunaSearchResult:
+        """Execute a D-04-bounded Adzuna GET request with configured transient retries."""
+        secrets = self._secrets()
+        validated_plan = self._validate_plan_and_page(plan, page=page)
+        endpoint = self.build_endpoint(validated_plan.country_code, page=page)
+        params = self.build_request_params(validated_plan)
+
+        return execute_with_retry(
+            lambda: self._fetch_once(
+                validated_plan=validated_plan,
+                endpoint=endpoint,
+                params=params,
+                page=page,
+                retrieval_key=retrieval_key,
+                secrets=secrets,
+            ),
+            policy=self._retry_policy,
+            sleep_fn=self._sleep_fn,
             secrets=secrets,
         )
