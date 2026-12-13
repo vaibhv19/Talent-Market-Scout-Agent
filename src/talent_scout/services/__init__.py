@@ -106,6 +106,7 @@ from talent_scout.services.recommendations import (
     build_suggested_job_title,
     select_skills_to_emphasize,
 )
+from talent_scout.services.run_notes import build_run_notes
 from talent_scout.services.skill_normalization import (
     AMBIGUOUS_SKILL_TOKENS,
     EXACT_SKILL_ALIASES,
@@ -205,6 +206,7 @@ __all__ = [
     "build_hiring_recommendations",
     "build_outlook_justification",
     "build_recommended_salary_band",
+    "build_run_notes",
     "build_suggested_job_title",
     "classify_compensation_consistency",
     "classify_demand_consistency",
