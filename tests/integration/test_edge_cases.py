@@ -640,3 +640,141 @@ def test_task59_unsupported_country_and_unsupported_currency_rejected_safely() -
     assert http_called is False
 
 
+# ---------------------------------------------------------------------------
+# Task 60 — Vague Request or Vague Clarification Answer
+# ---------------------------------------------------------------------------
+
+
+def test_task60_clarification_lifecycle_vague_partial_nopref_malformed_and_thread_isolation() -> None:
+    import pytest
+
+    from talent_scout.nodes.clarification import MAX_CLARIFICATION_ROUNDS, clarification_node
+    from talent_scout.schemas.state import create_initial_state
+
+    def _clear_fetcher(_state: Any) -> dict[str, object]:
+        postings = [
+            {
+                "posting_id": f"tx-{i}",
+                "source": "adzuna",
+                "title": "Software Engineer",
+                "company": f"Texas Tech {i}",
+                "location_display": "Austin, TX",
+                "description": "Python and SQL backend systems.",
+                "salary_min": 110000,
+                "salary_max": 140000,
+                "salary_is_predicted": False,
+                "inferred_currency": "USD",
+                "salary_period": "annual",
+                "redirect_url": f"https://www.adzuna.com/details/tx-{i}",
+            }
+            for i in range(1, 12)
+        ]
+        return {
+            "current_stage": "job_fetcher",
+            "api_total_count": 11,
+            "api_requests_made": 1,
+            "raw_retrieval_batches": {"r0_tx": postings},
+        }
+
+    runner = TalentMarketScoutRunner(
+        job_fetcher=_clear_fetcher,
+        brief_generator_llm=_SummaryStubLLM(
+            "Market research across 11 postings reflects verified demand in the target US scope. "
+            "Employer-disclosed USD closed-range pay supports directional budgeting cleanly."
+        ),
+    )
+
+    # 1. Clear request skips clarification cleanly without interrupt.
+    clear_res = runner.start_run(
+        thread_id="task60-clear",
+        raw_request={"role": "Software Engineer", "location": "Austin, TX", "currency": "USD"},
+    )
+    assert clear_res.interrupted is False
+    assert clear_res.state["clarification_round_count"] == 0
+    assert clear_res.market_brief is not None
+
+    # 2. Vague initial request pauses with 1-3 questions and original context.
+    t1 = runner.start_run(
+        thread_id="task60-vague-1",
+        raw_request={"role": "Engineer", "location": "Texas", "currency": "USD"},
+    )
+    t2 = runner.start_run(
+        thread_id="task60-vague-2",
+        raw_request={"role": "Engineer", "location": "Texas", "seniority": "Senior"},
+    )
+    assert t1.interrupted is True
+    assert t2.interrupted is True
+    q1 = t1.interrupt_payload["questions"]
+    assert 1 <= len(q1) <= 3
+    assert t1.interrupt_payload["original_request"]["role"] == "Engineer"
+    assert t1.interrupt_payload["original_request"]["location"] == "Texas"
+
+    # 3. Wrong thread ID rejected safely.
+    with pytest.raises(ValueError, match="not currently paused"):
+        runner.resume_run(thread_id="task60-wrong-thread", resume_payload=["Software Engineer", "Austin, TX", "Senior"])
+
+    # 4. Malformed resume payloads rejected without corrupting paused thread checkpoint.
+    for bad_payload in (
+        None,
+        {},
+        ["only-one-answer"],
+        {"unknown_key": "Software Engineer"},
+        {"answers": ["Software Engineer", "Austin", "Senior"], "unexpected": True},
+        [123, "Austin, TX", "Senior"],
+    ):
+        with pytest.raises((ValueError, TypeError)):
+            runner.resume_run(thread_id="task60-vague-1", resume_payload=bad_payload)
+
+    # Checkpoint for task60-vague-1 remains intact after malformed resume attempts.
+    assert "clarification" in runner.inspect_state(thread_id="task60-vague-1").next
+
+    # 5. Resume thread 1 with empty, whitespace, and vague/no_preference answers.
+    res1 = runner.resume_run(
+        thread_id="task60-vague-1",
+        resume_payload=["", "No preference", "   "],
+    )
+    assert res1.interrupted is False
+    assert res1.market_brief is not None
+    assert res1.state["role"] == "Engineer"
+    assert res1.state["location"] == "Texas"
+    assert res1.state["effective_role"] == "Engineer"
+    assert res1.state["effective_location"] == "Texas"
+    assert res1.state["seniority"] is None
+    assert res1.state["clarification_round_count"] == 1
+    assert len(res1.state["clarification_assumptions"]) >= 3
+    assert any("empty/blank answer" in a.lower() for a in res1.state["clarification_assumptions"])
+    assert any("no-preference" in a.lower() for a in res1.state["clarification_assumptions"])
+    assert len(res1.market_brief.run_notes.questions_asked) == 3
+    assert len(res1.market_brief.run_notes.assumptions) >= 3
+
+    # 6. Repeated resume attempt on finished thread rejected safely.
+    with pytest.raises(ValueError, match="not currently paused"):
+        runner.resume_run(thread_id="task60-vague-1", resume_payload=["Software Engineer", "Austin", "Senior"])
+
+    # 7. Thread isolation: thread 2 remained independently paused and resolves with partial + meaningful answers.
+    assert "clarification" in runner.inspect_state(thread_id="task60-vague-2").next
+    q2 = t2.interrupt_payload["questions"]
+    ans2 = ["software", "Austin, TX"] if len(q2) == 2 else ["software", "Austin, TX", "I don't know"]
+    res2 = runner.resume_run(thread_id="task60-vague-2", resume_payload=ans2)
+    assert res2.interrupted is False
+    assert res2.state["effective_role"] == "Software Engineer"
+    assert res2.state["seniority"] == "Senior"
+    assert res2.state["effective_location"] == "Austin, TX"
+    assert res2.state["clarification_round_count"] == 1
+
+    # 8. Attempted second clarification round halted cleanly under D-07 single-round cap.
+    second_round_out = clarification_node(
+        create_initial_state(
+            {
+                "role": "Engineer",
+                "location": "Texas",
+                "clarification_questions": q1,
+                "clarification_round_count": MAX_CLARIFICATION_ROUNDS,
+            }
+        )
+    )
+    assert "clarification_round_count" not in second_round_out
+    assert any("maximum clarification round cap" in a.lower() for a in second_round_out["clarification_assumptions"])
+
+
+
