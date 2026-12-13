@@ -28,7 +28,7 @@ from talent_scout.tools import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-BANGALORE_FIXTURE = REPO_ROOT / ".cache" / "adzuna" / "in_data_analyst_bangalore.json"
+BANGALORE_FIXTURE = REPO_ROOT / "tests" / "fixtures" / "adzuna" / "in_data_analyst_bangalore.json"
 FAKE_GEMINI_KEY = "AIzaSyFakeGeminiBindingKey1234567890"
 
 

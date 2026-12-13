@@ -1,0 +1,47 @@
+{
+  "model": "gemini-3.5-flash-lite",
+  "prompt": "Return a JSON object matching the schema with these exact values:\n{\n  \"role\": \"Data Analyst\",\n  \"experience_years\": 3,\n  \"skills\": [\"Python\", \"SQL\", \"Power BI\"],\n  \"seniority\": \"Mid-level\"\n}",
+  "execution_time_seconds": 1.9427,
+  "raw_message": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"role\": \"Data Analyst\", \"experience_years\": 3, \"skills\": [\"Python\", \"SQL\", \"Power BI\"], \"seniority\": \"Mid-level\"}",
+        "extras": {
+          "signature": "EqQBCqEBAVjVB3sxLfzfgimNk9BhBCNu1nGg3Z1yDbcSSqov9e/MhP6Vj3B86sQdDaO5zrSKfcxAnIElwj6avCKDUOghwQ1hsTgUrDOueNBx/OOr48e4/DE3n/XB1HybSd3rjCvksxjzuVp85tLOyXRFV9NSDt6wJcKd2tBK6nJNhoBIvha/2+5uBmf/A//vBdeKHYekQxNLQHZB4zWbm1S7NKb5RAw="
+        }
+      }
+    ],
+    "additional_kwargs": {},
+    "response_metadata": {
+      "finish_reason": "STOP",
+      "model_name": "gemini-3.5-flash-lite",
+      "safety_ratings": [],
+      "normalized_finish_reason": "stop",
+      "model_provider": "google_genai"
+    },
+    "type": "ai",
+    "name": null,
+    "id": "lc_run--01a26c09-51a7-7289-aaef-6e52542c9b39-0",
+    "tool_calls": [],
+    "invalid_tool_calls": [],
+    "usage_metadata": {
+      "input_tokens": 62,
+      "output_tokens": 37,
+      "total_tokens": 99,
+      "input_token_details": {
+        "cache_read": 0
+      }
+    }
+  },
+  "parsed": {
+    "role": "Data Analyst",
+    "experience_years": 3,
+    "skills": [
+      "Python",
+      "SQL",
+      "Power BI"
+    ],
+    "seniority": "Mid-level"
+  }
+}

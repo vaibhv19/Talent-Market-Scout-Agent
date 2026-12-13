@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage
-from langgraph.checkpoint.memory import MemorySaver
 from pydantic import SecretStr
 
 from talent_scout.config.settings import Settings
@@ -30,7 +29,7 @@ from talent_scout.tools import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CACHE_ADZUNA_DIR = REPO_ROOT / ".cache" / "adzuna"
+CACHE_ADZUNA_DIR = REPO_ROOT / "tests" / "fixtures" / "adzuna"
 
 
 def _load_fixture_postings(filename: str, *, country_code: str, query: str, location: str) -> list[PostingRecord]:
@@ -271,7 +270,6 @@ def test_graph_integration_fetch_to_post_filter_with_bangalore_fixture() -> None
         client=AdzunaClient(settings=settings, http_get=lambda *_a, **_kw: _FakeResp())
     )
     graph = compile_graph(
-        checkpointer=MemorySaver(),
         bound_model=_FakeModel(),
         adzuna_tool=tool,
     )

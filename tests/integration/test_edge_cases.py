@@ -444,7 +444,13 @@ def test_task59_supported_country_zero_results_end_to_end_and_node_safety() -> N
     from talent_scout.services.summary import count_sentences
     from talent_scout.tools import ADZUNA_SEARCH_TOOL_NAME, AdzunaClient, create_adzuna_search_tool
 
-    cache_file = Path(__file__).resolve().parents[2] / ".cache" / "adzuna" / "in_rust_developer_indore.json"
+    cache_file = (
+        Path(__file__).resolve().parents[2]
+        / "tests"
+        / "fixtures"
+        / "adzuna"
+        / "in_rust_developer_indore.json"
+    )
     indore_zero = json.loads(cache_file.read_text(encoding="utf-8"))
 
     # Every downstream node handles 0 postings cleanly without crashing.

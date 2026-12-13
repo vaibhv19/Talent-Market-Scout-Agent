@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.graph import state as lg_state
 from langgraph.types import Command
 import pytest
 
@@ -29,11 +30,26 @@ def test_compile_graph_attaches_isolated_memorysaver_and_keeps_state_clean() -> 
 
     custom_saver = MemorySaver()
     compiled_custom = compile_graph(checkpointer=custom_saver)
-    assert compiled_custom.checkpointer is custom_saver
+    if lg_state._serde.STRICT_MSGPACK_ENABLED:
+        assert isinstance(compiled_custom.checkpointer, MemorySaver)
+        assert compiled_custom.checkpointer.storage is custom_saver.storage
+        assert compiled_custom.checkpointer.writes is custom_saver.writes
+    else:
+        assert compiled_custom.checkpointer is custom_saver
+    invoke_with_thread(
+        compiled_custom,
+        create_initial_state(
+            {
+                "raw_request": {"role": "Engineer", "location": "Texas"},
+            }
+        ),
+        thread_id="custom-saver-smoke",
+    )
+    assert custom_saver.get_tuple(build_thread_config("custom-saver-smoke")) is not None
 
 
 def test_valid_thread_id_executes_and_persists_retrievable_checkpoint() -> None:
-    compiled = compile_graph(checkpointer=MemorySaver())
+    compiled = compile_graph()
     cfg = build_thread_config("  csm-session-001  ")
     assert cfg == {"configurable": {"thread_id": "csm-session-001"}}
 
@@ -66,7 +82,7 @@ def test_valid_thread_id_executes_and_persists_retrievable_checkpoint() -> None:
 
 
 def test_second_invocation_resumes_same_thread_without_losing_prior_state() -> None:
-    compiled = compile_graph(checkpointer=MemorySaver())
+    compiled = compile_graph()
     thread_id = "resume-thread-42"
 
     first = invoke_with_thread(
@@ -119,7 +135,7 @@ def test_second_invocation_resumes_same_thread_without_losing_prior_state() -> N
 
 
 def test_distinct_thread_ids_maintain_isolated_checkpoints() -> None:
-    compiled = compile_graph(checkpointer=MemorySaver())
+    compiled = compile_graph()
 
     invoke_with_thread(
         compiled,
@@ -169,7 +185,7 @@ def test_distinct_thread_ids_maintain_isolated_checkpoints() -> None:
 
 @pytest.mark.parametrize("bad_thread_id", ["", "   ", "\t\n"])
 def test_blank_thread_ids_are_rejected(bad_thread_id: str) -> None:
-    compiled = compile_graph(checkpointer=MemorySaver())
+    compiled = compile_graph()
 
     with pytest.raises(ValueError, match="non-empty"):
         build_thread_config(bad_thread_id)
@@ -180,7 +196,7 @@ def test_blank_thread_ids_are_rejected(bad_thread_id: str) -> None:
 
 
 def test_missing_conflicting_and_secret_configs_are_rejected() -> None:
-    compiled = compile_graph(checkpointer=MemorySaver())
+    compiled = compile_graph()
     uncheckpointed = build_graph().compile()
 
     with pytest.raises(TypeError, match="non-empty string"):
@@ -218,7 +234,7 @@ def test_missing_conflicting_and_secret_configs_are_rejected() -> None:
 
 
 def test_task28_execution_paths_work_under_memorysaver() -> None:
-    compiled = compile_graph(checkpointer=MemorySaver())
+    compiled = compile_graph()
 
     clear_out = compiled.invoke(
         create_initial_state(

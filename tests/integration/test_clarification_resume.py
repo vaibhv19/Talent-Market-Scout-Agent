@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 import pytest
 
@@ -130,7 +129,7 @@ def test_normalize_resume_payload_rejects_invalid_types_and_keys(
 
 
 def test_resume_uc02_updates_state_preserves_originals_and_continues_graph() -> None:
-    compiled = compile_graph(checkpointer=MemorySaver())
+    compiled = compile_graph()
     thread_id = "resume-uc02-main"
 
     paused = invoke_with_thread(
@@ -191,7 +190,7 @@ def test_resume_uc02_updates_state_preserves_originals_and_continues_graph() -> 
 
 
 def test_direct_command_resume_stream_and_single_dimension_preservation() -> None:
-    compiled = compile_graph(checkpointer=MemorySaver())
+    compiled = compile_graph()
     cfg = build_thread_config("resume-single-dim")
 
     compiled.invoke(
@@ -226,7 +225,7 @@ def test_direct_command_resume_stream_and_single_dimension_preservation() -> Non
 
 
 def test_resume_rejects_bad_thread_non_interrupted_and_repeated_resume() -> None:
-    compiled = compile_graph(checkpointer=MemorySaver())
+    compiled = compile_graph()
 
     # 1. Missing / blank / wrong thread_id rejected cleanly.
     with pytest.raises(ValueError, match="non-empty"):
@@ -275,7 +274,7 @@ def test_resume_rejects_bad_thread_non_interrupted_and_repeated_resume() -> None
 
 
 def test_thread_isolation_across_interrupted_and_resumed_sessions() -> None:
-    compiled = compile_graph(checkpointer=MemorySaver())
+    compiled = compile_graph()
 
     invoke_with_thread(
         compiled,

@@ -14,7 +14,7 @@ from talent_scout.services.demand_analytics import compute_demand_stats, compute
 from talent_scout.tools.adzuna_client import parse_adzuna_search_response
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-ADZUNA_CACHE = PROJECT_ROOT / ".cache" / "adzuna"
+ADZUNA_CACHE = PROJECT_ROOT / "tests" / "fixtures" / "adzuna"
 
 
 def _load_cached_fixture(filename: str, *, country: str, query: str, location: str) -> tuple[int | None, list]:

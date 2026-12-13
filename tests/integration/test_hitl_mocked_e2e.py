@@ -9,13 +9,13 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from langchain_core.messages import AIMessage
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 from pydantic import SecretStr
 import pytest
 
 from talent_scout.config.settings import Settings
 from talent_scout.graph import (
+    build_memory_checkpointer,
     build_thread_config,
     compile_graph,
     get_thread_state,
@@ -40,8 +40,8 @@ from talent_scout.tools import (
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_PATHS: dict[str, Path] = {
-    "in": PROJECT_ROOT / ".cache" / "adzuna" / "in_data_analyst_bangalore.json",
-    "us": PROJECT_ROOT / ".cache" / "adzuna" / "us_software_engineer_austin.json",
+    "in": PROJECT_ROOT / "tests" / "fixtures" / "adzuna" / "in_data_analyst_bangalore.json",
+    "us": PROJECT_ROOT / "tests" / "fixtures" / "adzuna" / "us_software_engineer_austin.json",
 }
 
 
@@ -273,7 +273,7 @@ def build_mock_harness() -> MockGraphHarness:
     bound_model = FakeBoundToolCallingModel()
     skill_extractor_llm = FakeSkillExtractorLLM()
     brief_generator_llm = FakeBriefSummaryLLM()
-    checkpointer = MemorySaver()
+    checkpointer = build_memory_checkpointer()
 
     compiled_graph = compile_graph(
         checkpointer=checkpointer,

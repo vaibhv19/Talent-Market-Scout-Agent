@@ -5,7 +5,6 @@ from __future__ import annotations
 from copy import deepcopy
 import json
 
-from langgraph.checkpoint.memory import MemorySaver
 import pytest
 
 from talent_scout.graph import (
@@ -98,7 +97,7 @@ def test_build_clarification_interrupt_payload_rejects_invalid_state(
 
 
 def test_single_question_and_multi_question_ambiguous_requests_pause_cleanly() -> None:
-    compiled = compile_graph(checkpointer=MemorySaver())
+    compiled = compile_graph()
 
     # Single-question ambiguity (role ambiguous, location clear, seniority provided).
     single_cfg = build_thread_config("clarify-single-q")
@@ -144,7 +143,7 @@ def test_single_question_and_multi_question_ambiguous_requests_pause_cleanly() -
 
 
 def test_clear_request_does_not_interrupt_and_reaches_completion() -> None:
-    compiled = compile_graph(checkpointer=MemorySaver())
+    compiled = compile_graph()
     clear_cfg = build_thread_config("clarify-clear-skip")
 
     clear_res = compiled.invoke(
@@ -169,7 +168,7 @@ def test_clear_request_does_not_interrupt_and_reaches_completion() -> None:
 
 
 def test_interrupt_checkpoints_under_thread_and_isolates_multiple_threads() -> None:
-    compiled = compile_graph(checkpointer=MemorySaver())
+    compiled = compile_graph()
     thread_a = build_thread_config("hitl-thread-a")
     thread_b = build_thread_config("hitl-thread-b")
     thread_clear = build_thread_config("hitl-thread-clear")

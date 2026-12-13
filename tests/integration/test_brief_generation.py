@@ -12,7 +12,7 @@ from talent_scout.schemas.skills import BatchSkillExtraction, PostingSkillExtrac
 from talent_scout.services.runner import TalentMarketScoutRunner, export_brief_artifacts
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-ADZUNA_CACHE = PROJECT_ROOT / ".cache" / "adzuna"
+ADZUNA_CACHE = PROJECT_ROOT / "tests" / "fixtures" / "adzuna"
 
 
 class _FakeSkillModel:

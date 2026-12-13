@@ -28,7 +28,7 @@ from talent_scout.tools import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CACHE_ADZUNA_DIR = REPO_ROOT / ".cache" / "adzuna"
+CACHE_ADZUNA_DIR = REPO_ROOT / "tests" / "fixtures" / "adzuna"
 
 TEST_APP_ID = "test_adzuna_app_id_9988"
 TEST_APP_KEY = "test_adzuna_secret_key_776655"

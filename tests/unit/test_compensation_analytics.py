@@ -24,7 +24,7 @@ from talent_scout.services.dedup import deduplicate_postings
 from talent_scout.tools.adzuna_client import parse_adzuna_search_response
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-ADZUNA_CACHE = PROJECT_ROOT / ".cache" / "adzuna"
+ADZUNA_CACHE = PROJECT_ROOT / "tests" / "fixtures" / "adzuna"
 
 
 def _load_fixture_deduped(filename: str, *, country: str, query: str, location: str) -> list:
