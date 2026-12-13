@@ -28,6 +28,7 @@ from talent_scout.nodes.post_filter import post_filter_node
 from talent_scout.nodes.request_intake import request_intake_node
 from talent_scout.nodes.search_broadener import search_broadener_node
 from talent_scout.nodes.search_planner import search_planner_node
+from talent_scout.nodes.skill_extractor import make_skill_extractor_node, skill_extractor_node
 from talent_scout.schemas.state import AgentState
 from talent_scout.services.sufficiency import MAX_BROADENING_RETRIES
 
@@ -72,11 +73,6 @@ def search_approval_stub(state: AgentState) -> dict[str, object]:
     if state["plan_approved"] is False:
         updates["run_status"] = "cancelled"
     return updates
-
-
-def skill_extractor_stub(state: AgentState) -> dict[str, object]:
-    """Stub for ``skill_extractor`` (Task 45): offline pass-through preserving extracted skills."""
-    return {"current_stage": "skill_extractor"}
 
 
 def analytics_stub(state: AgentState) -> dict[str, object]:
@@ -252,6 +248,8 @@ def build_graph(
     bound_model: Any | None = None,
     adzuna_tool: Any | None = None,
     job_fetcher: Callable[[AgentState], dict[str, object]] | None = None,
+    skill_extractor_llm: Any | None = None,
+    skill_extractor: Callable[[AgentState], dict[str, object]] | None = None,
 ) -> StateGraph[AgentState]:
     """Construct the uncompiled Talent Market Scout ``StateGraph`` over ``AgentState``."""
     builder: StateGraph[AgentState] = StateGraph(AgentState)
@@ -265,6 +263,15 @@ def build_graph(
             else job_fetcher_node
         )
     )
+    active_skill_extractor = (
+        skill_extractor
+        if skill_extractor is not None
+        else (
+            make_skill_extractor_node(skill_extractor_llm)
+            if skill_extractor_llm is not None
+            else skill_extractor_node
+        )
+    )
 
     builder.add_node("request_intake", request_intake_node)
     builder.add_node("clarity_evaluator", clarity_evaluator_node)
@@ -274,7 +281,7 @@ def build_graph(
     builder.add_node("job_fetcher", active_job_fetcher)
     builder.add_node("post_filter", post_filter_node)
     builder.add_node("search_broadener", search_broadener_node)
-    builder.add_node("skill_extractor", skill_extractor_stub)
+    builder.add_node("skill_extractor", active_skill_extractor)
     builder.add_node("analytics", analytics_stub)
     builder.add_node("brief_generator", brief_generator_stub)
     builder.add_node("report_renderer", report_renderer_stub)
@@ -357,6 +364,8 @@ def compile_graph(
     bound_model: Any | None = None,
     adzuna_tool: Any | None = None,
     job_fetcher: Callable[[AgentState], dict[str, object]] | None = None,
+    skill_extractor_llm: Any | None = None,
+    skill_extractor: Callable[[AgentState], dict[str, object]] | None = None,
 ) -> CompiledStateGraph:
     """Compile the ``StateGraph`` with an active ``MemorySaver`` checkpointer.
 
@@ -368,6 +377,8 @@ def compile_graph(
         bound_model=bound_model,
         adzuna_tool=adzuna_tool,
         job_fetcher=job_fetcher,
+        skill_extractor_llm=skill_extractor_llm,
+        skill_extractor=skill_extractor,
     ).compile(checkpointer=active_checkpointer)
 
 

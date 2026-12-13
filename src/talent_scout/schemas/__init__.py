@@ -15,6 +15,11 @@ from talent_scout.schemas.search import (
     SUPPORTED_ADZUNA_COUNTRY_CODES,
     SearchPlan,
 )
+from talent_scout.schemas.skills import (
+    BatchSkillExtraction,
+    PostingSkillExtraction,
+    SkillExtractionStatus,
+)
 from talent_scout.schemas.state import (
     AgentState,
     AnalysisMode,
@@ -57,6 +62,7 @@ __all__ = [
     "AdzunaSearchResult",
     "AnalysisMode",
     "AppliedPreferences",
+    "BatchSkillExtraction",
     "BroadeningHistoryEntry",
     "ClarityAssessment",
     "CompensationStatsSnapshot",
@@ -75,6 +81,7 @@ __all__ = [
     "PostingRecord",
     "PostingRecordSnapshot",
     "PostingRecordState",
+    "PostingSkillExtraction",
     "PostingSkillExtractionSnapshot",
     "PostingSkillExtractionState",
     "RawRequestPayload",
@@ -87,6 +94,7 @@ __all__ = [
     "SearchPlanSnapshot",
     "SearchPlanState",
     "SearchQueryLogEntry",
+    "SkillExtractionStatus",
     "TalentMarketBriefSnapshot",
     "TalentMarketBriefState",
     "WorkMode",

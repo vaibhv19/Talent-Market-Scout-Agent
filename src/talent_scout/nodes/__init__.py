@@ -29,6 +29,11 @@ from talent_scout.nodes.search_planner import (
     make_search_planner_node,
     search_planner_node,
 )
+from talent_scout.nodes.skill_extractor import (
+    extract_batch_skills,
+    make_skill_extractor_node,
+    skill_extractor_node,
+)
 
 __all__ = [
     "MAX_CLARIFICATION_ROUNDS",
@@ -43,13 +48,16 @@ __all__ = [
     "clarity_evaluator_node",
     "evaluate_request_clarity",
     "extract_and_validate_tool_call",
+    "extract_batch_skills",
     "generate_search_plan_with_llm",
     "job_fetcher_node",
     "make_job_fetcher_node",
     "make_search_planner_node",
+    "make_skill_extractor_node",
     "normalize_clarification_resume_payload",
     "post_filter_node",
     "request_intake_node",
     "search_broadener_node",
     "search_planner_node",
+    "skill_extractor_node",
 ]
