@@ -1,6 +1,12 @@
 """Schema contracts and LangGraph state definitions for Talent Market Scout."""
 
 from talent_scout.schemas.clarity import ClarityAssessment
+from talent_scout.schemas.posting import (
+    SALARY_PERIOD_VALUES,
+    AdzunaSearchResult,
+    PostingRecord,
+    SalaryPeriod,
+)
 from talent_scout.schemas.request import HiringRequest, WorkMode
 from talent_scout.schemas.search import (
     D04_DEFAULT_TARGET_POSTING_COUNT,
@@ -48,6 +54,7 @@ from talent_scout.schemas.state import (
 
 __all__ = [
     "AgentState",
+    "AdzunaSearchResult",
     "AnalysisMode",
     "AppliedPreferences",
     "BroadeningHistoryEntry",
@@ -65,6 +72,7 @@ __all__ = [
     "HiringOutlookLabel",
     "HiringRequest",
     "NormalizedSkillCount",
+    "PostingRecord",
     "PostingRecordSnapshot",
     "PostingRecordState",
     "PostingSkillExtractionSnapshot",
@@ -72,7 +80,9 @@ __all__ = [
     "RawRequestPayload",
     "RunNoteEvent",
     "RunStatus",
+    "SALARY_PERIOD_VALUES",
     "SUPPORTED_ADZUNA_COUNTRY_CODES",
+    "SalaryPeriod",
     "SearchPlan",
     "SearchPlanSnapshot",
     "SearchPlanState",
