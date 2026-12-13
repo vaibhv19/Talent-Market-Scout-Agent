@@ -1,8 +1,16 @@
 # Talent Market Scout Agent
 
+[![Live Demo](https://img.shields.io/badge/Live_Demo-marketscout.vaibhv19.dev-1D4ED8)](https://marketscout.vaibhv19.dev)
+[![Hosting](https://img.shields.io/badge/Hosting-Render_Free_(Singapore)-46E3B7)](https://talent-market-scout-eijn.onrender.com)
+[![DNS & TLS](https://img.shields.io/badge/DNS_%26_HTTPS-Cloudflare-F38020)](https://marketscout.vaibhv19.dev)
+[![Live APIs](https://img.shields.io/badge/Hosted_Live_APIs-Disabled_by_Default_(LIVE__API__ENABLED%3Dfalse)-6B7280)](docs/DEPLOYMENT.md)
+
 A human-in-the-loop (HITL), evidence-backed talent market research assistant built with **LangGraph**, **LangChain**, **Google Gemini**, **Pydantic v2**, **Adzuna Jobs API**, and **Streamlit** for Joveo Customer Success Managers (CSMs).
 
-> **Current Project Status (Task 82 Complete; Task 71 Deployment Readiness Prepared on `develop`):** Core application, HITL workflows, deterministic analytics, Streamlit UI, LangGraph `Store` preference persistence, the offline test suite, live sample market briefs (**Tasks 74–75** under `samples/`), fresh-clone verification (**Task 82**), and Render/Cloudflare deployment configuration (**Task 71** config/docs) are on `develop`. Hosted deployment has not yet been provisioned.
+- **Live Demo (Official Custom Domain):** [https://marketscout.vaibhv19.dev](https://marketscout.vaibhv19.dev) *(Cloudflare DNS + verified HTTPS)*
+- **Render Fallback URL:** [https://talent-market-scout-eijn.onrender.com](https://talent-market-scout-eijn.onrender.com) *(Render Free, Singapore)*
+
+> **Authoritative Deployment & Project Status (`main` @ `bd8dddb`):** The public Streamlit workspace is live on **Render Free** (`Singapore`) behind **Cloudflare DNS/HTTPS** ([`https://marketscout.vaibhv19.dev`](https://marketscout.vaibhv19.dev)), alongside completed core HITL workflows, deterministic analytics, LangGraph `Store` preference persistence, the `522`-test offline suite, Phase 11 sample briefs (**Tasks 74–75** under `samples/`), fresh-clone verification (**Task 82**), and **Task 71** public UI verification. Because the service runs on Render Free, idle instances spin down after `~15` minutes of inactivity (`30–60s` cold starts on wake). Live external API execution on the hosted deployment is currently disabled by default (`LIVE_API_ENABLED=false`) to conserve Adzuna quota, and controlled live execution requires enabling it temporarily in Render plus entering the shared sidebar **Access Passcode** (`APP_ACCESS_CODE`).
 
 ---
 
@@ -149,20 +157,23 @@ Verified against [`requirements.txt`](requirements.txt) and `.venv` (`Python 3.1
 Talent Market Scout Agent/
 ├── app.py                              # Root Streamlit entrypoint (`streamlit run app.py`)
 ├── pytest.ini                          # Pytest configuration (`pythonpath = src`, `testpaths = tests`)
-├── requirements.txt                    # Pinned Python dependencies (79 packages)
+├── render.yaml                         # Render Free (Singapore) Blueprint configuration
+├── requirements.txt                    # Pinned Python dependencies (79 packages, UTF-8)
 ├── .env.example                        # Non-secret environment variable template
 ├── .gitignore                          # Excludes .env, .venv, .cache/, __pycache__/, *.py[cod]
+├── .python-version                     # Render/Python runtime version pin (`3.14`)
 ├── .streamlit/
-│   └── config.toml                     # Light theme tokens for Streamlit UI
+│   └── config.toml                     # Headless server & light theme configuration for Streamlit UI
 ├── data/
 │   └── reference/
 │       ├── list-one.xml                # Official SIX ISO-4217 List One XML snapshot
 │       └── list-one.metadata.json      # Snapshot metadata & SHA-256 verification
-├── docs/                               # Architecture, PRD, contracts, rules, and roadmap specs
+├── docs/                               # Architecture, PRD, contracts, rules, deployment & roadmap specs
 │   ├── APP_FLOW.md
 │   ├── ARCHITECTURE.md
 │   ├── CONFIDENCE_THRESHOLDS.md
 │   ├── DATA_CONTRACTS.md
+│   ├── DEPLOYMENT.md
 │   ├── HIRING_OUTLOOK_RULES.md
 │   ├── IMPLEMENTATION_ROADMAP.md
 │   ├── NORMALIZATION_RULES.md
@@ -206,7 +217,7 @@ Talent Market Scout Agent/
 
 ## 6. Prerequisites
 
-- **Python:** No repository-level `pyproject.toml`, `setup.py`, or `.python-version` explicitly sets a Python constraint, but the pinned dependency set in [`requirements.txt`](requirements.txt) requires **Python `>= 3.12`** (established by `numpy==2.5.5` requiring `>=3.12`, while `langgraph==1.3.3`, `langchain==1.6.0`, `langchain-google-genai==4.6.0`, `google-genai==3.9.0`, and `streamlit==1.68.0` require `>=3.11`). Locally verified on **Python `3.14.2`**.
+- **Python:** [`.python-version`](.python-version) pins `3.14` (matching Render deployment; no `pyproject.toml` or `setup.py` is used), and the pinned dependency set in [`requirements.txt`](requirements.txt) requires **Python `>= 3.12`** (established by `numpy==2.5.5` requiring `>=3.12`, while `langgraph==1.3.3`, `langchain==1.6.0`, `langchain-google-genai==4.6.0`, `google-genai==3.9.0`, and `streamlit==1.68.0` require `>=3.11`). Locally verified on **Python `3.14.2`**.
 - **OS / Shell:** Tested on Windows with Windows PowerShell 5.1 (commands below use PowerShell syntax).
 - **API Credentials (only required for live runs, not for offline tests):**
   - **Adzuna Jobs API:** `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` from [developer.adzuna.com](https://developer.adzuna.com/).
@@ -285,7 +296,14 @@ For Render Free (`singapore`) + Cloudflare DNS deployment instructions (`render.
 
 ## 9. How to Run the Application
 
-### Launch the Streamlit Web UI
+### Public Hosted Application (Render + Cloudflare)
+
+- **Official URL:** [https://marketscout.vaibhv19.dev](https://marketscout.vaibhv19.dev)
+- **Render Fallback URL:** [https://talent-market-scout-eijn.onrender.com](https://talent-market-scout-eijn.onrender.com)
+
+The live deployment runs on **Render Free** (`Singapore`) behind **Cloudflare DNS** (`main` commit `bd8dddb`). Expect a `30–60s` cold start after `15` minutes of inactivity, and note that `LIVE_API_ENABLED=false` is set by default so the public UI loads safely with zero external API spend until an authorized operator enables live runs and supplies the sidebar **Access Passcode** (`APP_ACCESS_CODE`). See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for deployment details.
+
+### Launch the Streamlit Web UI (Local)
 
 From the repository root in Windows PowerShell:
 
