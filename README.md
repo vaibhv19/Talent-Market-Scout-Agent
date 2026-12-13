@@ -515,16 +515,7 @@ Safe dry-run diagnostic probe commands (no live API calls unless `--live` is exp
 
 ---
 
-## 22. Known Limitations & Development Status
-
-### Current Development & Assessment Status
-
-- **Pending Live Sample Runs (Tasks 74–75 — ON HOLD):** The two live assessment sample runs (clear request and ambiguous HITL request under `samples/`) have **not** been executed yet.
-- **Deployment (Task 71 — ON HOLD):** The application has **not** been deployed to Streamlit Community Cloud or another host; only local execution is verified.
-- **Not Implemented (Optional Stretch):** LangGraph `Send` parallel batch fan-out (Task 69) is not implemented; `>200`-posting batches are processed sequentially in 50-posting chunks.
-- **Remaining Post-README Tasks:** Technical write-up, walkthrough/rehearsal, secret scan, fresh-clone check, and final `develop -> main` merge (Tasks 77–86) follow Task 76.
-
-### Technical & Data Limitations
+## 22. Technical & Data Limitations
 
 - **In-Memory State & Store:** Both `MemorySaver` checkpoints and `InMemoryStore` preferences reside in process RAM. Restarting the Python/Streamlit process clears active paused threads and stored currency defaults (the UI handles expired sessions gracefully with a reset notice).
 - **Truncated Adzuna Descriptions:** Observed Adzuna snippets cap around 500 characters (`94%–100%` truncated in initial probes), which limits skill recall and triggers deterministic confidence caps (`>= 90% -> LOW`, `70%–89.9% -> <= MEDIUM`).
