@@ -1,0 +1,799 @@
+{
+  "role": "Software Engineer",
+  "location": "Austin, TX",
+  "generated_at": "2026-12-13T14:59:30.491097Z",
+  "analysis_mode": "normal",
+  "overall_confidence": "LOW",
+  "summary": "The talent market for Software Engineer in Austin, TX presents a competitive hiring outlook based on an analysis of 50 postings out of 2,461 total available. Artificial Intelligence and Java emerge as leading technical skills, while employer-disclosed compensation remains limited to an 8% disclosure rate. Overall confidence in these market metrics is currently low.",
+  "demand_and_volume": {
+    "api_total_count": 2461,
+    "raw_retrieved_count": 50,
+    "duplicates_removed_count": 0,
+    "irrelevant_removed_count": 0,
+    "analysed_postings_count": 50,
+    "oldest_posting_at": "2026-07-25T23:01:07Z",
+    "newest_posting_at": "2026-12-11T19:42:19Z",
+    "recent_postings_share_pct": 76.0,
+    "top_employers": [
+      {
+        "employer": "Elastic",
+        "posting_count": 11,
+        "share_pct": 22.0
+      },
+      {
+        "employer": "Oracle Corporation",
+        "posting_count": 6,
+        "share_pct": 12.0
+      },
+      {
+        "employer": "Levi, Ray & Shoup",
+        "posting_count": 3,
+        "share_pct": 6.0
+      },
+      {
+        "employer": "Procore",
+        "posting_count": 3,
+        "share_pct": 6.0
+      },
+      {
+        "employer": "Apex Systems",
+        "posting_count": 2,
+        "share_pct": 4.0
+      },
+      {
+        "employer": "Charles Schwab",
+        "posting_count": 2,
+        "share_pct": 4.0
+      },
+      {
+        "employer": "dbt Labs",
+        "posting_count": 2,
+        "share_pct": 4.0
+      },
+      {
+        "employer": "Housecall Pro",
+        "posting_count": 2,
+        "share_pct": 4.0
+      },
+      {
+        "employer": "IBM",
+        "posting_count": 2,
+        "share_pct": 4.0
+      },
+      {
+        "employer": "Jobot",
+        "posting_count": 2,
+        "share_pct": 4.0
+      }
+    ],
+    "missing_company_count": 0
+  },
+  "compensation": {
+    "reporting_currency": null,
+    "salary_period": "unknown",
+    "total_postings_analysed": 50,
+    "salary_available_count": 50,
+    "disclosed_salary_count": 4,
+    "predicted_salary_count": 46,
+    "unknown_classification_salary_count": 0,
+    "unknown_period_excluded_count": 50,
+    "disclosure_pct": 8.0,
+    "predicted_share_pct": 92.0,
+    "median_salary": null,
+    "p25_salary": null,
+    "p75_salary": null,
+    "salary_basis_note": "No verified closed-range employer-disclosed salaries with known period for primary median/IQR (single_bound_excluded=0, predicted=46, unknown_classification=0, unknown_period_excluded=50, currency_mismatch_excluded=0)."
+  },
+  "skills": [
+    {
+      "skill_name": "Artificial Intelligence",
+      "merged_variants": [
+        "AI"
+      ],
+      "posting_count": 14,
+      "posting_share_pct": 28.0
+    },
+    {
+      "skill_name": "Java",
+      "merged_variants": [
+        "Java"
+      ],
+      "posting_count": 6,
+      "posting_share_pct": 12.0
+    },
+    {
+      "skill_name": "Linux",
+      "merged_variants": [
+        "Linux"
+      ],
+      "posting_count": 4,
+      "posting_share_pct": 8.0
+    },
+    {
+      "skill_name": "Python",
+      "merged_variants": [
+        "Python"
+      ],
+      "posting_count": 4,
+      "posting_share_pct": 8.0
+    },
+    {
+      "skill_name": "C++",
+      "merged_variants": [
+        "C++"
+      ],
+      "posting_count": 3,
+      "posting_share_pct": 6.0
+    },
+    {
+      "skill_name": "C/C++",
+      "merged_variants": [
+        "C/C++"
+      ],
+      "posting_count": 3,
+      "posting_share_pct": 6.0
+    },
+    {
+      "skill_name": "4G LTE",
+      "merged_variants": [
+        "4G LTE"
+      ],
+      "posting_count": 2,
+      "posting_share_pct": 4.0
+    },
+    {
+      "skill_name": "5G NR",
+      "merged_variants": [
+        "5G NR"
+      ],
+      "posting_count": 2,
+      "posting_share_pct": 4.0
+    },
+    {
+      "skill_name": "dbt",
+      "merged_variants": [
+        "dbt"
+      ],
+      "posting_count": 2,
+      "posting_share_pct": 4.0
+    },
+    {
+      "skill_name": "Elasticsearch",
+      "merged_variants": [
+        "Elasticsearch"
+      ],
+      "posting_count": 2,
+      "posting_share_pct": 4.0
+    },
+    {
+      "skill_name": "Google Cloud Platform",
+      "merged_variants": [
+        "Google Cloud Platform"
+      ],
+      "posting_count": 2,
+      "posting_share_pct": 4.0
+    },
+    {
+      "skill_name": "Lucene",
+      "merged_variants": [
+        "Lucene"
+      ],
+      "posting_count": 2,
+      "posting_share_pct": 4.0
+    },
+    {
+      "skill_name": "Machine Learning",
+      "merged_variants": [
+        "ML",
+        "Machine Learning"
+      ],
+      "posting_count": 2,
+      "posting_share_pct": 4.0
+    },
+    {
+      "skill_name": "Microservices",
+      "merged_variants": [
+        "Microservices"
+      ],
+      "posting_count": 2,
+      "posting_share_pct": 4.0
+    },
+    {
+      "skill_name": "Software Development",
+      "merged_variants": [
+        "Software Development"
+      ],
+      "posting_count": 2,
+      "posting_share_pct": 4.0
+    },
+    {
+      "skill_name": ".NET Core",
+      "merged_variants": [
+        ".NET Core"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "3GPP Layers 1–3",
+      "merged_variants": [
+        "3GPP Layers 1–3"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "3GPP Protocol Stack",
+      "merged_variants": [
+        "3GPP Protocol Stack"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "AI frameworks",
+      "merged_variants": [
+        "AI frameworks"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Algorithms",
+      "merged_variants": [
+        "Algorithms"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "API Security",
+      "merged_variants": [
+        "API Security"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "APIs",
+      "merged_variants": [
+        "APIs"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Application Design",
+      "merged_variants": [
+        "Application Design"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Backend",
+      "merged_variants": [
+        "Backend"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "C",
+      "merged_variants": [
+        "C"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "C#",
+      "merged_variants": [
+        "C#"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "CIAM",
+      "merged_variants": [
+        "CIAM"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Cloud",
+      "merged_variants": [
+        "Cloud"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Cloud Security",
+      "merged_variants": [
+        "Cloud Security"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Cloud Services",
+      "merged_variants": [
+        "Cloud Services"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Cloud-Native Services",
+      "merged_variants": [
+        "Cloud-Native Services"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Data Structure",
+      "merged_variants": [
+        "Data Structure"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Development",
+      "merged_variants": [
+        "Development"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "DLC",
+      "merged_variants": [
+        "DLC"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "ERP",
+      "merged_variants": [
+        "ERP"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "FedRAMP",
+      "merged_variants": [
+        "FedRAMP"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Full-Stack Architecture",
+      "merged_variants": [
+        "Full-Stack Architecture"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Generative AI",
+      "merged_variants": [
+        "Generative AI"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "GPU Platform",
+      "merged_variants": [
+        "GPU Platform"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "High Frequency Trading",
+      "merged_variants": [
+        "High Frequency Trading"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "HPC",
+      "merged_variants": [
+        "HPC"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "HW/SW interface",
+      "merged_variants": [
+        "HW/SW interface"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "IAM",
+      "merged_variants": [
+        "IAM"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Identity",
+      "merged_variants": [
+        "Identity"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Identity & Access Management",
+      "merged_variants": [
+        "Identity & Access Management"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Identity and API platforms",
+      "merged_variants": [
+        "Identity and API platforms"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Infrastructure as Code",
+      "merged_variants": [
+        "Infrastructure as Code"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Integration",
+      "merged_variants": [
+        "Integration"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Large Language Models",
+      "merged_variants": [
+        "LLMs"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Layer 1 (PHY)",
+      "merged_variants": [
+        "Layer 1 (PHY)"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Layer 2 (MAC/RLC/PDCP)",
+      "merged_variants": [
+        "Layer 2 (MAC/RLC/PDCP)"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Layer 3 (RRC/NAS)",
+      "merged_variants": [
+        "Layer 3 (RRC/NAS)"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Low level drivers",
+      "merged_variants": [
+        "Low level drivers"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "MAC",
+      "merged_variants": [
+        "MAC"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Micro Front-end",
+      "merged_variants": [
+        "Micro Front-end"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "MySQL",
+      "merged_variants": [
+        "MySQL"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Observability Platform",
+      "merged_variants": [
+        "Observability Platform"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Online Security",
+      "merged_variants": [
+        "Online Security"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Open BMC",
+      "merged_variants": [
+        "Open BMC"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "PHY",
+      "merged_variants": [
+        "PHY"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "React",
+      "merged_variants": [
+        "React"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "RESTful APIs",
+      "merged_variants": [
+        "RESTful APIs"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "RLC",
+      "merged_variants": [
+        "RLC"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Ruby",
+      "merged_variants": [
+        "Ruby"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Rust",
+      "merged_variants": [
+        "Rust"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Serverless",
+      "merged_variants": [
+        "Serverless"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Spring Boot",
+      "merged_variants": [
+        "Spring Boot"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "SQL",
+      "merged_variants": [
+        "SQL"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "TypeScript",
+      "merged_variants": [
+        "TypeScript"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "UI/UX",
+      "merged_variants": [
+        "UI/UX"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Vector Similarity Search",
+      "merged_variants": [
+        "Vector Similarity Search"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Web",
+      "merged_variants": [
+        "Web"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    },
+    {
+      "skill_name": "Wireless Communication Systems",
+      "merged_variants": [
+        "Wireless Communication Systems"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.0
+    }
+  ],
+  "soft_skills": [],
+  "insights": [
+    {
+      "finding": "Active demand across 50 unique postings includes 10 tracked hiring employers, led by Elastic (11 postings, 22.0% share).",
+      "confidence": "HIGH",
+      "supporting_postings_count": 50,
+      "evidence_references": [
+        {
+          "posting_id": "5993502432",
+          "title": "Principal Software Engineer - Search Infra",
+          "company": "Elastic",
+          "redirect_url": "https://www.adzuna.com/land/ad/5993502432?se=sJwZxwX38RGtX7yeciEipw&utm_medium=api&utm_source=1d7c2616&v=143F062D15A00E37DEAE033D9EA211AF161881F6"
+        },
+        {
+          "posting_id": "5993502929",
+          "title": "Principal Software Engineer - Vector Search",
+          "company": "Elastic",
+          "redirect_url": "https://www.adzuna.com/land/ad/5993502929?se=sJwZxwX38RGtX7yeciEipw&utm_medium=api&utm_source=1d7c2616&v=CFC48408EA3402BB00CE815EBE30832C75976575"
+        },
+        {
+          "posting_id": "5993502952",
+          "title": "Senior Software Engineer - Performance Tuning",
+          "company": "Elastic",
+          "redirect_url": "https://www.adzuna.com/land/ad/5993502952?se=sJwZxwX38RGtX7yeciEipw&utm_medium=api&utm_source=1d7c2616&v=93D269F7C53DA35572CB8DA0CDD24A277DA78FBB"
+        }
+      ]
+    },
+    {
+      "finding": "4 posting(s) disclose numeric pay, but missing pay periods or open-ended single bounds prevent verified median/IQR benchmarking.",
+      "confidence": "LOW",
+      "supporting_postings_count": 4,
+      "evidence_references": [
+        {
+          "posting_id": "5996272974",
+          "title": "Confluent - Staff Software Engineer - Infrastructure",
+          "company": "IBM",
+          "redirect_url": "https://www.adzuna.com/land/ad/5996272974?se=sJwZxwX38RGtX7yeciEipw&utm_medium=api&utm_source=1d7c2616&v=96E9191A544DCEB7979027C4FDFF5A0AE27FFAC3"
+        },
+        {
+          "posting_id": "5996272946",
+          "title": "Confluent Senior Software Engineer II, Secure Compute",
+          "company": "IBM",
+          "redirect_url": "https://www.adzuna.com/land/ad/5996272946?se=sJwZxwX38RGtX7yeciEipw&utm_medium=api&utm_source=1d7c2616&v=94B383DE8325A9C39CCF333A8B7EE119C0489865"
+        },
+        {
+          "posting_id": "5975947797",
+          "title": "Software Engineer",
+          "company": "Jobot",
+          "redirect_url": "https://www.adzuna.com/land/ad/5975947797?se=sJwZxwX38RGtX7yeciEipw&utm_medium=api&utm_source=1d7c2616&v=552896D87FD9D60CFF2150A35E2C623E5F495EBB"
+        }
+      ]
+    },
+    {
+      "finding": "Top normalized technical skills across analysed descriptions include Artificial Intelligence (14/50), Java (6/50), Linux (4/50).",
+      "confidence": "LOW",
+      "supporting_postings_count": 14,
+      "evidence_references": [
+        {
+          "posting_id": "5983862005",
+          "title": "Senior Software Engineer, AI Platform",
+          "company": "Procore",
+          "redirect_url": "https://www.adzuna.com/land/ad/5983862005?se=sJwZxwX38RGtX7yeciEipw&utm_medium=api&utm_source=1d7c2616&v=C275CC30AA5BAD6F0F8A3EC4C749C433DE1E0F87"
+        },
+        {
+          "posting_id": "5993502952",
+          "title": "Senior Software Engineer - Performance Tuning",
+          "company": "Elastic",
+          "redirect_url": "https://www.adzuna.com/land/ad/5993502952?se=sJwZxwX38RGtX7yeciEipw&utm_medium=api&utm_source=1d7c2616&v=93D269F7C53DA35572CB8DA0CDD24A277DA78FBB"
+        },
+        {
+          "posting_id": "5993502930",
+          "title": "Principal Software Engineer - Performance Tuning",
+          "company": "Elastic",
+          "redirect_url": "https://www.adzuna.com/land/ad/5993502930?se=sJwZxwX38RGtX7yeciEipw&utm_medium=api&utm_source=1d7c2616&v=A1E9C53351C9B56FA4BD63F782B1AAED74743185"
+        }
+      ]
+    }
+  ],
+  "recommendations": {
+    "suggested_job_title": "Software Engineer",
+    "recommended_salary_band": "Insufficient disclosed salary data",
+    "skills_to_emphasize": [
+      "Artificial Intelligence",
+      "Java",
+      "Linux",
+      "Python",
+      "C++"
+    ]
+  },
+  "hiring_outlook": "COMPETITIVE",
+  "hiring_outlook_justification": "Directional assessment (LOW confidence): Observed employer demand (moderate employer competition) across 50 postings (with insufficient verified disclosed pay) makes clear positioning and competitive job-ad quality important.",
+  "run_notes": {
+    "questions_asked": [
+      "Which engineering discipline or specialization should we research instead of broad 'Engineer' (for example, Software Engineer, Data Engineer, or Mechanical Engineer)?",
+      "Should we focus on a specific city/metro area within Texas (for example, a primary hiring hub) or run a Texas-wide scan?",
+      "What target seniority level (for example, Junior, Mid-level, or Senior) should we benchmark?"
+    ],
+    "user_answers": {
+      "Which engineering discipline or specialization should we research instead of broad 'Engineer' (for example, Software Engineer, Data Engineer, or Mechanical Engineer)?": "Software Engineer",
+      "Should we focus on a specific city/metro area within Texas (for example, a primary hiring hub) or run a Texas-wide scan?": "Austin, TX",
+      "What target seniority level (for example, Junior, Mid-level, or Senior) should we benchmark?": "Senior"
+    },
+    "postings_analysed_summary": "API total count: 2461; fetched: 50; duplicates removed: 0; irrelevant removed: 0; analysed: 50.",
+    "search_expansions": [
+      {
+        "attempt": 0,
+        "query": "software engineer",
+        "location_filter": "Austin, TX",
+        "strategy": null,
+        "reason": null,
+        "results_returned": 50
+      }
+    ],
+    "assumptions": [
+      "[clarification_d07] Completed 1 clarification round(s) (D-07 single-round cap enforced; original questions and user answers preserved separately).",
+      "[search_planner] Resolved Adzuna country endpoint: country='us'.",
+      "[scope_note] Clarification answer 'Senior' was captured as user context (AgentState.seniority='Senior', SearchPlan.seniority_filter='Senior') for search-plan display and recommendation title-variant filtering only; it was not passed to the Adzuna search query (what='software engineer', where='Austin, TX') or enforced as a retrieval/post-filter constraint."
+    ],
+    "data_limitations": [
+      "Severe description snippet truncation (100.0% >= 90.0%); skill insights are capped at LOW confidence under D-12.",
+      "Compensation scope & exclusions (8.0% disclosed, 92.0% predicted): No verified closed-range employer-disclosed salaries with known period for primary median/IQR (single_bound_excluded=0, predicted=46, unknown_classification=0, unknown_period_excluded=50, currency_mismatch_excluded=0).",
+      "Seniority ('Senior') was captured as user-provided clarification context but was not enforced as a verified Adzuna retrieval filter or post-retrieval filter; results represent the broader Software Engineer market in Austin, TX across seniority levels (including general, Senior, Staff, and Principal postings), not a separately verified senior-level market."
+    ],
+    "data_source_attribution": "Job posting data sourced from the Adzuna Jobs API (with redirect_url references preserved)."
+  }
+}

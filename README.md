@@ -2,7 +2,7 @@
 
 A human-in-the-loop (HITL), evidence-backed talent market research assistant built with **LangGraph**, **LangChain**, **Google Gemini**, **Pydantic v2**, **Adzuna Jobs API**, and **Streamlit** for Joveo Customer Success Managers (CSMs).
 
-> **Current Project Status (Task 76):** Core application, HITL workflows, deterministic analytics, Streamlit UI, LangGraph `Store` preference persistence, and the offline test suite (`517` passing tests) are implemented on `develop`. Live sample runs (**Tasks 74–75**) and hosted deployment (**Task 71**) are currently **ON HOLD**—no live sample outputs have been generated and the app has not been deployed.
+> **Current Project Status (Phase 11 Complete on `develop`):** Core application, HITL workflows, deterministic analytics, Streamlit UI, LangGraph `Store` preference persistence, the offline test suite (`517` passing tests), and the live sample market briefs (**Tasks 74–75** under `samples/`) are complete on `develop`. Hosted deployment (**Task 71**) has not been deployed.
 
 ---
 
@@ -172,6 +172,11 @@ Talent Market Scout Agent/
 │   ├── STATE_SCHEMA.md
 │   ├── TECH_STACK.md
 │   └── UI_DESIGN.md
+├── samples/                            # Saved Phase 11 live sample Market Briefs (Tasks 74–75)
+│   ├── data_analyst_bangalore.json     # Task 74 clear-request sample (JSON)
+│   ├── data_analyst_bangalore.md       # Task 74 clear-request sample (Markdown)
+│   ├── engineer_texas_hitl.json        # Task 75 HITL sample (clarified to Software Engineer, Austin, TX; JSON)
+│   └── engineer_texas_hitl.md          # Task 75 HITL sample (Markdown)
 ├── scripts/
 │   ├── probe_adzuna.py                 # Controlled Adzuna API probe (dry-run by default)
 │   └── probe_gemini.py                 # Controlled Gemini API probe (dry-run by default)
@@ -195,7 +200,7 @@ Talent Market Scout Agent/
     └── unit/                           # Unit tests for config, schemas, analytics, tools, repair, etc.
 ```
 
-*(Note: No `samples/` directory exists yet because live sample runs in Tasks 74–75 are on hold.)*
+*(Note: `samples/engineer_texas_hitl.{json,md}` preserves the Phase 11 HITL run where `"Engineer"` in `"Texas"` was clarified via HITL `interrupt()` / `Command(resume=...)` to `"Software Engineer"` in `"Austin, TX"`, with `"Senior"` captured as user context—not enforced as a retrieval filter.)*
 
 ---
 
@@ -360,7 +365,7 @@ The only CLI scripts provided are two controlled diagnostic probe utilities unde
 - [`search_approval.py`](src/talent_scout/nodes/search_approval.py) pauses via `interrupt()` **after** `search_planner` and **before** `job_fetcher` (`0` Adzuna calls spent).
 - The user can:
   - **Approve** the plan as proposed.
-  - **Edit** `primary_query`, `title_variants`, `location_filter`, `max_days_old`, `results_per_page` (`1–50`), `work_mode_filter`, or `seniority_filter`—while `country_code` remains read-only and `EssentialConstraints` (locked role keywords, locked location, locked work mode) are strictly enforced.
+  - **Edit** `primary_query`, `title_variants`, `location_filter`, `max_days_old`, `results_per_page` (`1–50`), `work_mode_filter`, or `seniority_filter`—while `country_code` remains read-only and `EssentialConstraints` (locked role keywords, locked location, locked work mode) are strictly enforced. *(Note: `seniority` / `seniority_filter` is retained as planning and recommendation title-variant context rather than sent as an Adzuna HTTP query parameter or enforced in `post_filter`.)*
   - **Cancel** the run cleanly (`run_status="cancelled"`), consuming zero Adzuna API calls.
 
 ---
@@ -450,7 +455,7 @@ The only CLI scripts provided are two controlled diagnostic probe utilities unde
 ## 18. JSON & Markdown Exports
 
 - [`renderer.py`](src/talent_scout/services/renderer.py) produces synchronized `brief_json` (`brief.model_dump_json(indent=2)`) and `brief_markdown` (Sections A–H with Markdown-escaped text and tables) from the validated `TalentMarketBrief`.
-- [`export_brief_artifacts()`](src/talent_scout/services/runner.py) writes `<slug>.json` and `<slug>.md` (where `<slug>` is built from `role` and `location`, e.g., `data_analyst_bangalore`).
+- [`export_brief_artifacts()`](src/talent_scout/services/runner.py) writes `<slug>.json` and `<slug>.md` (where `<slug>` is built from `role` and `location`, e.g., `data_analyst_bangalore`; for Task 75, the UI export `software_engineer_austin_tx.{json,md}` was saved under `samples/` as `engineer_texas_hitl.{json,md}` to match [`docs/IMPLEMENTATION_ROADMAP.md`](docs/IMPLEMENTATION_ROADMAP.md)).
 - In the Streamlit UI, the **Export (JSON & Markdown)** tab provides direct download buttons for both formats.
 
 ---
