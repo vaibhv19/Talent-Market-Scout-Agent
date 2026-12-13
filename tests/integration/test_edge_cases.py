@@ -420,3 +420,223 @@ def test_task58_role_without_safe_synonym_and_unlisted_location_fail_safely() ->
     assert res_unlisted.state["run_status"] == "failed"
     assert res_unlisted.market_brief is None
 
+
+# ---------------------------------------------------------------------------
+# Task 59 — Zero Results or Unsupported Country
+# ---------------------------------------------------------------------------
+
+
+def test_task59_supported_country_zero_results_end_to_end_and_node_safety() -> None:
+    from pathlib import Path
+
+    from langchain_core.messages import AIMessage
+    from pydantic import SecretStr
+
+    from talent_scout.config.settings import Settings
+    from talent_scout.nodes.analytics import analytics_node
+    from talent_scout.nodes.brief_generator import make_brief_generator_node
+    from talent_scout.nodes.post_filter import post_filter_node
+    from talent_scout.nodes.report_renderer import report_renderer_node
+    from talent_scout.nodes.search_broadener import search_broadener_node
+    from talent_scout.nodes.skill_extractor import make_skill_extractor_node
+    from talent_scout.schemas.brief import INSUFFICIENT_DISCLOSED_SALARY_TEXT
+    from talent_scout.schemas.state import create_initial_state
+    from talent_scout.services.summary import count_sentences
+    from talent_scout.tools import ADZUNA_SEARCH_TOOL_NAME, AdzunaClient, create_adzuna_search_tool
+
+    cache_file = Path(__file__).resolve().parents[2] / ".cache" / "adzuna" / "in_rust_developer_indore.json"
+    indore_zero = json.loads(cache_file.read_text(encoding="utf-8"))
+
+    # Every downstream node handles 0 postings cleanly without crashing.
+    zero_state = create_initial_state(
+        {
+            "role": "Rust Developer",
+            "location": "Indore",
+            "effective_role": "Rust Developer",
+            "effective_location": "Indore",
+            "analysis_mode": "degraded_zero",
+            "degraded_mode": True,
+            "api_requests_made": 3,
+            "filtered_postings": [],
+        }
+    )
+    assert post_filter_node(zero_state)["filtered_postings"] == []
+    assert search_broadener_node({**zero_state, "retry_count": 2})["analysis_mode"] == "degraded_zero"  # type: ignore[arg-type]
+    assert make_skill_extractor_node(object())(zero_state) == {"current_stage": "skill_extractor"}
+    zero_analytics = analytics_node(zero_state)
+    assert zero_analytics["overall_confidence"] == "LOW"
+    assert zero_analytics["normalized_skill_counts"] == []
+    zero_brief_out = make_brief_generator_node(None)({**zero_state, **zero_analytics})  # type: ignore[arg-type]
+    assert report_renderer_node({**zero_state, **zero_brief_out})["run_status"] == "degraded_completed"  # type: ignore[arg-type]
+
+    class _EchoModel:
+        def invoke(self, messages: Any) -> AIMessage:
+            text = str(messages[-1].content)
+            vals = {}
+            for line in text.splitlines():
+                if line.strip().startswith("- ") and ": " in line:
+                    k, v = line.strip()[2:].split(": ", 1)
+                    vals[k.strip()] = v.strip()
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": ADZUNA_SEARCH_TOOL_NAME,
+                        "args": {
+                            "country_code": vals["country_code"],
+                            "primary_query": vals["primary_query"],
+                            "location_filter": vals["location_filter"],
+                            "results_per_page": int(vals["results_per_page"]),
+                            "max_days_old": None if vals["max_days_old"] == "omit" else int(vals["max_days_old"]),
+                            "page": 1,
+                            "retrieval_key": vals["retrieval_key"],
+                        },
+                        "id": f"call_{vals['retrieval_key']}",
+                        "type": "tool_call",
+                    }
+                ],
+            )
+
+    def fake_get(*_a: Any, **_kw: Any) -> Any:
+        class _Resp:
+            status_code = 200
+            reason = "OK"
+            text = ""
+
+            def json(self) -> Any:
+                return indore_zero
+
+        return _Resp()
+
+    settings = Settings(
+        adzuna_app_id=SecretStr("zero_id_1111"),
+        adzuna_app_key=SecretStr("zero_key_2222"),
+        gemini_api_key=SecretStr("zero_gem_3333"),
+    )
+    tool = create_adzuna_search_tool(client=AdzunaClient(settings=settings, http_get=fake_get))
+
+    class _EmptySummaryModel:
+        def with_structured_output(self, schema: Any, *, include_raw: bool = False) -> Any:
+            class _Runnable:
+                def invoke(self, _messages: list[Any]) -> dict[str, Any]:
+                    # Force deterministic fallback summary in degraded_zero
+                    return {"raw": "", "parsed": None, "parsing_error": ValueError("empty response")}
+
+            return _Runnable()
+
+    runner = TalentMarketScoutRunner(
+        bound_model=_EchoModel(),
+        adzuna_tool=tool,
+        brief_generator_llm=_EmptySummaryModel(),
+    )
+    res = runner.start_run(
+        thread_id="task59-indore-zero",
+        raw_request={"role": "Rust Developer", "location": "Indore", "seniority": "Senior", "currency": "INR"},
+    )
+    assert res.interrupted is False
+    assert res.market_brief is not None
+    brief = res.market_brief
+    assert brief.analysis_mode == "degraded_zero"
+    assert res.state["run_status"] == "degraded_completed"
+    assert brief.overall_confidence == "LOW"
+    assert brief.demand_and_volume.analysed_postings_count == 0
+    assert brief.demand_and_volume.top_employers == []
+    assert brief.skills == []
+    assert brief.soft_skills == []
+    assert brief.compensation.median_salary is None
+    assert brief.compensation.p25_salary is None
+    assert brief.compensation.p75_salary is None
+    assert brief.recommendations.recommended_salary_band == INSUFFICIENT_DISCLOSED_SALARY_TEXT
+    assert brief.recommendations.skills_to_emphasize == []
+    assert brief.hiring_outlook == "COMPETITIVE"
+    assert "zero relevant postings" in brief.hiring_outlook_justification.lower()
+    assert 2 <= count_sentences(brief.summary) <= 3
+    assert len(brief.insights) == 1
+    assert brief.insights[0].supporting_postings_count == 0
+    assert brief.insights[0].evidence_references == []
+    assert "adzuna" in brief.run_notes.data_source_attribution.lower()
+    assert_brief_evidence_integrity(brief, [])
+
+    assert res.brief_json is not None
+    assert res.brief_markdown is not None
+    parsed_json = json.loads(res.brief_json)
+    assert "adzuna" in parsed_json["run_notes"]["data_source_attribution"].lower()
+    assert "Adzuna" in res.brief_markdown
+
+
+def test_task59_unsupported_country_and_unsupported_currency_rejected_safely() -> None:
+    from pydantic import SecretStr, ValidationError
+
+    from talent_scout.config.settings import Settings
+    from talent_scout.schemas.search import SearchPlan
+    from talent_scout.tools import AdzunaClient
+
+    fetch_calls = 0
+
+    def _never_called(_state: Any) -> dict[str, object]:
+        nonlocal fetch_calls
+        fetch_calls += 1
+        return {}
+
+    runner = TalentMarketScoutRunner(job_fetcher=_never_called)
+
+    # Unsupported country with matching local currency -> rejected in search_planner before Adzuna.
+    res_jp = runner.start_run(
+        thread_id="task59-unsupported-japan",
+        raw_request={"role": "Software Engineer", "location": "Tokyo, Japan", "currency": "JPY"},
+    )
+    assert fetch_calls == 0
+    assert res_jp.state["is_fatal_error"] is True
+    assert res_jp.state["run_status"] == "failed"
+    assert res_jp.market_brief is None
+    assert any("not an adzuna-supported country" in e.lower() for e in res_jp.state["errors"])
+
+    # Unlisted city with non-Adzuna currency -> never silently guesses US/IN.
+    res_kyoto = runner.start_run(
+        thread_id="task59-unsupported-kyoto-jpy",
+        raw_request={"role": "Software Engineer", "location": "Kyoto", "currency": "JPY"},
+    )
+    assert fetch_calls == 0
+    assert res_kyoto.state["is_fatal_error"] is True
+    assert res_kyoto.state["run_status"] == "failed"
+
+    # Non-ISO / unsupported currency code -> rejected cleanly at request_intake.
+    res_bad_fx = runner.start_run(
+        thread_id="task59-bad-currency",
+        raw_request={"role": "Data Analyst", "location": "Bengaluru", "currency": "ZZZ"},
+    )
+    assert fetch_calls == 0
+    assert res_bad_fx.state["is_fatal_error"] is True
+    assert res_bad_fx.state["run_status"] == "failed"
+    assert any("iso-4217" in e.lower() for e in res_bad_fx.state["errors"])
+
+    # SearchPlan & AdzunaClient both reject unsupported Adzuna country codes pre-HTTP.
+    try:
+        SearchPlan(primary_query="engineer", country_code="jp", location_filter="Tokyo")
+        raise AssertionError("Expected ValidationError for unsupported country_code='jp'")
+    except ValidationError:
+        pass
+
+    http_called = False
+
+    def _fail_http(*_a: Any, **_kw: Any) -> Any:
+        nonlocal http_called
+        http_called = True
+        raise AssertionError("HTTP must not be called")
+
+    client = AdzunaClient(
+        settings=Settings(
+            adzuna_app_id=SecretStr("x_1111"),
+            adzuna_app_key=SecretStr("y_2222"),
+            gemini_api_key=SecretStr("z_3333"),
+        ),
+        http_get=_fail_http,
+    )
+    try:
+        client.search_postings(country_code="jp", query="engineer", location="Tokyo")
+        raise AssertionError("Expected error for unsupported country_code='jp'")
+    except Exception:
+        pass
+    assert http_called is False
+
+
