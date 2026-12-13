@@ -191,3 +191,97 @@ def test_llm_helper_rejects_invalid_model_and_redacts_api_key() -> None:
 
     with pytest.raises(LLMConfigurationError):
         bind_adzuna_tool_to_model(object(), adzuna_tool=create_adzuna_search_tool())
+
+
+def test_adzuna_tool_validation_errors_redact_secrets_on_direct_and_langchain_paths() -> None:
+    settings = _make_settings()
+    client = AdzunaClient(settings=settings, http_get=lambda *_a, **_kw: _FakeResponse())
+    tool = create_adzuna_search_tool(client=client, settings=settings)
+
+    secret_probe = "tool_test_app_key"
+    bad_country_args = {
+        "country_code": secret_probe,
+        "primary_query": f"data analyst app_key={secret_probe}",
+        "location_filter": "Bangalore",
+        "results_per_page": 99,
+    }
+
+    # Direct search_adzuna_jobs call redacts configured secrets and raw input while keeping locations.
+    with pytest.raises(ValueError) as direct_exc:
+        tool.func(**bad_country_args)
+    direct_msg = str(direct_exc.value)
+    assert direct_msg.startswith("Invalid Adzuna tool arguments:")
+    assert "country_code:" in direct_msg
+    assert "results_per_page:" in direct_msg
+    assert "Unsupported Adzuna country_code" in direct_msg
+    assert secret_probe not in direct_msg
+    assert FAKE_GEMINI_KEY not in direct_msg
+
+    # LangChain tool.invoke path also enforces safe validation formatting without raw input leaks.
+    with pytest.raises(ValueError) as invoke_exc:
+        tool.invoke(bad_country_args)
+    invoke_msg = str(invoke_exc.value)
+    assert invoke_msg.startswith("Invalid Adzuna tool arguments:")
+    assert "country_code:" in invoke_msg
+    assert "results_per_page:" in invoke_msg
+    assert secret_probe not in invoke_msg
+    assert FAKE_GEMINI_KEY not in invoke_msg
+
+    # Validator helper keeps ValidationError contract and no longer echoes raw country strings.
+    with pytest.raises(ValidationError) as validator_exc:
+        validate_adzuna_tool_args(
+            {
+                "country_code": f"Bearer {FAKE_GEMINI_KEY}",
+                "primary_query": "data analyst",
+                "location_filter": "Bangalore",
+            }
+        )
+    assert "Unsupported Adzuna country_code;" in str(validator_exc.value)
+    assert f"Unsupported Adzuna country_code 'bearer" not in str(validator_exc.value).lower()
+    assert FAKE_GEMINI_KEY not in str(validator_exc.value)
+    assert FAKE_GEMINI_KEY not in repr(validator_exc.value.errors())
+
+
+def test_adzuna_tool_hides_unrecognized_extra_key_names_without_configured_secrets() -> None:
+    # client=None, settings=None ensures no configured secret list aids masking.
+    tool = create_adzuna_search_tool(client=None, settings=None)
+    secret_extra_key = "unconfigured_secret_key_xyz_987"
+    secret_extra_val = "raw_credential_payload_abc_654"
+    payload = {
+        "country_code": "in",
+        "primary_query": "data analyst",
+        "location_filter": "Bangalore",
+        secret_extra_key: secret_extra_val,
+    }
+
+    with pytest.raises(ValueError) as invoke_exc:
+        tool.invoke(payload)
+    invoke_msg = str(invoke_exc.value)
+    assert "arguments: Extra inputs are not permitted" in invoke_msg
+    assert secret_extra_key not in invoke_msg
+    assert secret_extra_val not in invoke_msg
+
+    # validate_adzuna_tool_args preserves ValidationError while scrubbing multi-field secrets & extra keys.
+    with pytest.raises(ValidationError) as multi_exc:
+        validate_adzuna_tool_args(
+            {
+                "country_code": "nonexistent_secret_cc",
+                "primary_query": "",
+                "results_per_page": "bad_secret_int_value",
+                secret_extra_key: secret_extra_val,
+            }
+        )
+    multi_str = str(multi_exc.value)
+    multi_errs = repr(multi_exc.value.errors())
+    assert "country_code" in multi_str
+    assert "primary_query" in multi_str
+    assert "results_per_page" in multi_str
+    assert "arguments" in multi_str
+    for leaked in (
+        "nonexistent_secret_cc",
+        "bad_secret_int_value",
+        secret_extra_key,
+        secret_extra_val,
+    ):
+        assert leaked not in multi_str
+        assert leaked not in multi_errs

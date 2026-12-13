@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 
+from talent_scout.config.currencies import COUNTRY_DEFAULT_CURRENCY
 from talent_scout.schemas.search import SUPPORTED_ADZUNA_COUNTRY_CODES
 
 _PUNCT_SPACE_RE = re.compile(r"[^\w\s-]+")
@@ -31,29 +32,6 @@ class ResolvedLocation:
     location_filter: str
     inferred_currency: str
     resolution_method: str
-
-
-COUNTRY_DEFAULT_CURRENCY: dict[str, str] = {
-    "at": "EUR",
-    "au": "AUD",
-    "be": "EUR",
-    "br": "BRL",
-    "ca": "CAD",
-    "ch": "CHF",
-    "de": "EUR",
-    "es": "EUR",
-    "fr": "EUR",
-    "gb": "GBP",
-    "in": "INR",
-    "it": "EUR",
-    "mx": "MXN",
-    "nl": "EUR",
-    "nz": "NZD",
-    "pl": "PLN",
-    "sg": "SGD",
-    "us": "USD",
-    "za": "ZAR",
-}
 
 _COUNTRY_ALIASES: dict[str, str] = {
     "india": "in",

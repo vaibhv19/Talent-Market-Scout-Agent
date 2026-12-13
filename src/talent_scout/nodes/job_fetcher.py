@@ -15,7 +15,6 @@ Aligned with ``docs/STATE_SCHEMA.md`` §3.5, ``docs/ARCHITECTURE.md`` §6.1–6.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timezone
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -37,11 +36,8 @@ from talent_scout.tools.adzuna_tool import (
     AdzunaSearchToolInput,
     validate_adzuna_tool_args,
 )
+from talent_scout.utils.helpers import utc_now_iso
 from talent_scout.utils.redaction import redact_secrets
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def build_retrieval_key(*, retry_count: int, query_index: int = 0, page: int = 1) -> str:
@@ -162,7 +158,7 @@ def _build_fatal_failure_update(
     query_log: SearchQueryLogEntry | None = None,
 ) -> dict[str, object]:
     safe_msg = redact_secrets(message)
-    now = _utc_now_iso()
+    now = utc_now_iso()
     event: RunNoteEvent = {
         "event_id": f"job_fetcher_error_{retrieval_key}",
         "stage": "job_fetcher",
@@ -280,7 +276,7 @@ def make_job_fetcher_node(
                 "api_total_count": None,
                 "results_returned": 0,
                 "outcome": f"error:{type(exc).__name__}",
-                "timestamp": _utc_now_iso(),
+                "timestamp": utc_now_iso(),
             }
             return _build_fatal_failure_update(
                 state=state,
@@ -305,7 +301,7 @@ def make_job_fetcher_node(
             )
 
         postings: list[PostingRecord] = list(search_result.postings)
-        now = _utc_now_iso()
+        now = utc_now_iso()
         query_log: SearchQueryLogEntry = {
             "retrieval_key": retrieval_key,
             "query": search_result.query,

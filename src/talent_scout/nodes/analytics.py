@@ -10,7 +10,6 @@ Combines Phase 5 deterministic Python analytics in one workflow stage:
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime, timezone
 
 from pydantic import BaseModel
 
@@ -27,10 +26,7 @@ from talent_scout.services.skill_normalization import (
     count_normalized_skills,
     merge_skill_extraction_batches,
 )
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+from talent_scout.utils.helpers import utc_now_iso
 
 
 def _extract_posting_id(posting: PostingRecordState) -> str:
@@ -150,7 +146,7 @@ def analytics_node(state: AgentState) -> dict[str, object]:
                 f"(verified_median={comp_stats.median_salary}, currency={comp_stats.reporting_currency}), "
                 f"predicted_salaries={comp_stats.predicted_salary_count}."
             ),
-            "timestamp": _utc_now_iso(),
+            "timestamp": utc_now_iso(),
             "level": "warning" if all_warnings else "info",
         }
         updates["run_notes"] = [run_note]

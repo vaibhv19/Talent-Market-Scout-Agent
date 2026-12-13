@@ -277,3 +277,19 @@ def test_task64_config_blank_fallbacks_nonexistent_dotenv_and_non_string_currenc
     assert is_verified_iso_currency(123) is False  # type: ignore[arg-type]
     assert classify_iso_currency(123) == "invalid"  # type: ignore[arg-type]
 
+
+def test_country_default_currency_config_allowlist_and_reexports() -> None:
+    from talent_scout import config as config_pkg
+    from talent_scout.config.currencies import COUNTRY_DEFAULT_CURRENCY as currencies_map
+    from talent_scout.schemas.search import SUPPORTED_ADZUNA_COUNTRY_CODES
+    from talent_scout.services import COUNTRY_DEFAULT_CURRENCY as services_pkg_map
+    from talent_scout.services.location_resolver import (
+        COUNTRY_DEFAULT_CURRENCY as resolver_map,
+    )
+
+    assert config_pkg.COUNTRY_DEFAULT_CURRENCY is currencies_map
+    assert resolver_map is currencies_map
+    assert services_pkg_map is currencies_map
+    assert set(currencies_map.keys()) == set(SUPPORTED_ADZUNA_COUNTRY_CODES)
+    assert all(code in ISO_4217_CIRCULATING_CODES for code in currencies_map.values())
+

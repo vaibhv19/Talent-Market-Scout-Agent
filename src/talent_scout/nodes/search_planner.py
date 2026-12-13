@@ -9,7 +9,6 @@ optional mockable structured-output LLM boundary alongside a deterministic basel
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from datetime import datetime, timezone
 import re
 
 from pydantic import ValidationError
@@ -25,16 +24,13 @@ from talent_scout.services.location_resolver import (
     ResolvedLocation,
     resolve_location_and_country,
 )
+from talent_scout.utils.helpers import utc_now_iso
 from talent_scout.utils.redaction import redact_secrets
 
 _EXPLICIT_DAYS_RE = re.compile(
     r"\b(?:last|past|within|recent)\s+(\d{1,3})\s+days?\b",
     flags=re.IGNORECASE,
 )
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _extract_explicit_max_days_old(additional_requirements: str | None) -> int | None:
@@ -208,11 +204,11 @@ def make_search_planner_node(
                         "event_id": "search_planner_error",
                         "stage": "search_planner",
                         "message": error_message,
-                        "timestamp": _utc_now_iso(),
+                        "timestamp": utc_now_iso(),
                         "level": "error",
                     }
                 ],
-                "completed_at": state.get("completed_at") or _utc_now_iso(),
+                "completed_at": state.get("completed_at") or utc_now_iso(),
             }
         except Exception as exc:
             error_message = redact_secrets(
@@ -228,11 +224,11 @@ def make_search_planner_node(
                         "event_id": "search_planner_error",
                         "stage": "search_planner",
                         "message": error_message,
-                        "timestamp": _utc_now_iso(),
+                        "timestamp": utc_now_iso(),
                         "level": "error",
                     }
                 ],
-                "completed_at": state.get("completed_at") or _utc_now_iso(),
+                "completed_at": state.get("completed_at") or utc_now_iso(),
             }
 
         updates: dict[str, object] = {

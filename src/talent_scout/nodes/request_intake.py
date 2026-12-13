@@ -8,18 +8,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from copy import deepcopy
-from datetime import datetime, timezone
 
 from pydantic import ValidationError
 
 from talent_scout.schemas.request import HiringRequest
 from talent_scout.schemas.state import AgentState, RawRequestPayload
+from talent_scout.utils.helpers import utc_now_iso
 from talent_scout.utils.redaction import redact_secrets
-
-
-def _utc_now_iso() -> str:
-    """Return the current UTC timestamp formatted as an ISO-8601 string."""
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _format_validation_error(exc: ValidationError) -> str:
@@ -92,7 +87,7 @@ def _extract_candidate_payload(
 
 def request_intake_node(state: AgentState) -> dict[str, object]:
     """Validate and normalize the incoming hiring request into ``AgentState``."""
-    started_at = state.get("started_at") or _utc_now_iso()
+    started_at = state.get("started_at") or utc_now_iso()
     existing_raw = state.get("raw_request")
 
     if existing_raw is not None and not isinstance(existing_raw, Mapping):
@@ -111,7 +106,7 @@ def request_intake_node(state: AgentState) -> dict[str, object]:
                 }
             ],
             "started_at": started_at,
-            "completed_at": state.get("completed_at") or _utc_now_iso(),
+            "completed_at": state.get("completed_at") or utc_now_iso(),
         }
 
     raw_source: Mapping[str, object] = existing_raw or {}
@@ -137,7 +132,7 @@ def request_intake_node(state: AgentState) -> dict[str, object]:
                 }
             ],
             "started_at": started_at,
-            "completed_at": state.get("completed_at") or _utc_now_iso(),
+            "completed_at": state.get("completed_at") or utc_now_iso(),
         }
 
     next_status = state.get("run_status", "initialized")

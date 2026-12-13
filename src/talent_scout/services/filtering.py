@@ -14,13 +14,17 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 import re
-from typing import Any
-
-from pydantic import BaseModel
 
 from talent_scout.schemas.request import WorkMode
 from talent_scout.schemas.search import SearchPlan
 from talent_scout.schemas.state import AgentState, PostingRecordState
+from talent_scout.utils.helpers import get_record_field
+
+_VALID_WORK_MODES: dict[str, WorkMode] = {
+    "remote": "remote",
+    "hybrid": "hybrid",
+    "on-site": "on-site",
+}
 
 _TOKEN_RE = re.compile(r"[a-z0-9+#.-]+")
 
@@ -141,14 +145,6 @@ class FilteringResult:
     removed_records: list[FilteredOutPosting] = field(default_factory=list)
     reason_counts: dict[str, int] = field(default_factory=dict)
     constraints: EssentialConstraints = field(default_factory=EssentialConstraints)
-
-
-def _get_field(posting: PostingRecordState, name: str, default: Any = None) -> Any:
-    if isinstance(posting, BaseModel):
-        return getattr(posting, name, default)
-    if isinstance(posting, Mapping):
-        return posting.get(name, default)
-    return getattr(posting, name, default)
 
 
 def _normalize_space(text: object) -> str:
@@ -416,13 +412,23 @@ def filter_postings(
     reason_counts: dict[str, int] = {}
 
     for posting in postings:
-        posting_id = str(_get_field(posting, "posting_id", "") or "")
-        title = str(_get_field(posting, "title", "") or "")
-        description = str(_get_field(posting, "description", "") or "")
-        location_display = _get_field(posting, "location_display")
-        raw_area = _get_field(posting, "location_area", ())
-        location_area = list(raw_area) if isinstance(raw_area, Sequence) and not isinstance(raw_area, (str, bytes)) else []
-        posting_work_mode = _get_field(posting, "work_mode")
+        posting_id = str(get_record_field(posting, "posting_id", "") or "")
+        title = str(get_record_field(posting, "title", "") or "")
+        description = str(get_record_field(posting, "description", "") or "")
+        raw_location_display = get_record_field(posting, "location_display")
+        location_display = raw_location_display if isinstance(raw_location_display, str) else None
+        raw_area = get_record_field(posting, "location_area", ())
+        location_area = (
+            [str(item) for item in raw_area]
+            if isinstance(raw_area, Sequence) and not isinstance(raw_area, (str, bytes))
+            else []
+        )
+        raw_work_mode = get_record_field(posting, "work_mode")
+        posting_work_mode = (
+            _VALID_WORK_MODES.get(raw_work_mode.strip().lower())
+            if isinstance(raw_work_mode, str)
+            else None
+        )
 
         ok_role, reason_code, explanation = _check_role_relevance(
             title=title,

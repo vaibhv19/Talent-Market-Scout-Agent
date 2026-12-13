@@ -12,10 +12,8 @@ Enforces ``FR-18``, ``FR-22``, ``NFR-03``, ``NFR-08``, ``D-05``, ``D-10``, and `
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
-
-from pydantic import BaseModel
 
 from talent_scout.schemas.brief import (
     DEFAULT_ADZUNA_ATTRIBUTION,
@@ -30,6 +28,7 @@ from talent_scout.services.recommendations import (
     MAX_RECOMMENDED_SKILLS,
     MIN_DISCLOSED_RECORDS_FOR_BAND,
 )
+from talent_scout.utils.helpers import get_record_field
 
 
 @dataclass(frozen=True)
@@ -42,27 +41,19 @@ class EvidenceAuditResult:
     removed_reference_count: int
 
 
-def _get_field(obj: object, name: str, default: object = None) -> object:
-    if isinstance(obj, BaseModel):
-        return getattr(obj, name, default)
-    if isinstance(obj, Mapping):
-        return obj.get(name, default)
-    return getattr(obj, name, default)
-
-
 def index_filtered_postings(
     filtered_postings: Sequence[PostingRecordState],
 ) -> dict[str, EvidenceReference]:
     """Build a canonical lookup map ``posting_id -> EvidenceReference`` from ``filtered_postings``."""
     index: dict[str, EvidenceReference] = {}
     for posting in filtered_postings:
-        pid = str(_get_field(posting, "posting_id", "") or "").strip()
+        pid = str(get_record_field(posting, "posting_id", "") or "").strip()
         if not pid or pid in index:
             continue
-        title = str(_get_field(posting, "title", "") or "").strip() or "Job Posting"
-        raw_company = _get_field(posting, "company", None)
+        title = str(get_record_field(posting, "title", "") or "").strip() or "Job Posting"
+        raw_company = get_record_field(posting, "company", None)
         company = raw_company.strip() if isinstance(raw_company, str) and raw_company.strip() else None
-        raw_url = _get_field(posting, "redirect_url", None)
+        raw_url = get_record_field(posting, "redirect_url", None)
         redirect_url = raw_url.strip() if isinstance(raw_url, str) and raw_url.strip() else None
         index[pid] = EvidenceReference(
             posting_id=pid,

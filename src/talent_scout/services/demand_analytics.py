@@ -11,15 +11,14 @@ Aligned with ``docs/DATA_CONTRACTS.md`` §2E.1–§2E.2 and ``docs/PRD.md`` §9.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import re
 
-from pydantic import BaseModel
-
 from talent_scout.schemas.analytics import DemandStats, EmployerCount
 from talent_scout.schemas.state import PostingRecordState
+from talent_scout.utils.helpers import get_record_field
 
 DEFAULT_TOP_EMPLOYERS_LIMIT: int = 10
 DEFAULT_RECENCY_WINDOW_DAYS: int = 30
@@ -47,14 +46,6 @@ class DemandAnalysisResult:
     demand_stats: DemandStats
     truncated_description_count: int
     truncated_description_pct: float
-
-
-def _get_field(posting: PostingRecordState, name: str, default: object = None) -> object:
-    if isinstance(posting, BaseModel):
-        return getattr(posting, name, default)
-    if isinstance(posting, Mapping):
-        return posting.get(name, default)
-    return getattr(posting, name, default)
 
 
 def _normalize_company_name(raw_company: object) -> str | None:
@@ -97,7 +88,7 @@ def compute_truncation_metrics(postings: Sequence[PostingRecordState]) -> tuple[
     if total == 0:
         return 0, 0.0
     truncated_count = sum(
-        1 for p in postings if bool(_get_field(p, "description_truncated", False))
+        1 for p in postings if bool(get_record_field(p, "description_truncated", False))
     )
     truncated_pct = round((truncated_count / total) * 100.0, 2)
     return truncated_count, truncated_pct
@@ -160,7 +151,7 @@ def compute_demand_stats(
     parsed_dates: list[datetime] = []
 
     for posting in filtered_postings:
-        company_name = _normalize_company_name(_get_field(posting, "company", None))
+        company_name = _normalize_company_name(get_record_field(posting, "company", None))
         if company_name is None:
             missing_company_count += 1
         else:
@@ -168,7 +159,7 @@ def compute_demand_stats(
             employer_counts_by_key[key] += 1
             employer_display_variants.setdefault(key, Counter())[company_name] += 1
 
-        parsed_dt = _parse_created_at(_get_field(posting, "created_at", None))
+        parsed_dt = _parse_created_at(get_record_field(posting, "created_at", None))
         if parsed_dt is not None:
             parsed_dates.append(parsed_dt)
 

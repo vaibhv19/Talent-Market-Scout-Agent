@@ -13,7 +13,6 @@ Aligned with ``docs/ARCHITECTURE.md`` §6.2, ``docs/DATA_CONTRACTS.md`` §2D, an
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timezone
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
@@ -22,19 +21,8 @@ from talent_scout.prompts.skill_extraction import build_skill_extraction_message
 from talent_scout.schemas.skills import BatchSkillExtraction, PostingSkillExtraction
 from talent_scout.schemas.state import AgentState, PostingRecordState, RunNoteEvent
 from talent_scout.services.batching import PostingBatch, split_postings_into_batches
+from talent_scout.utils.helpers import get_record_field, utc_now_iso
 from talent_scout.utils.redaction import redact_secrets
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def _get_posting_field(posting: PostingRecordState, name: str, default: object = None) -> object:
-    if isinstance(posting, BaseModel):
-        return getattr(posting, name, default)
-    if isinstance(posting, Mapping):
-        return posting.get(name, default)
-    return getattr(posting, name, default)
 
 
 def _invoke_structured_batch(
@@ -80,7 +68,7 @@ def extract_batch_skills(
     """Run structured skill extraction on one ``PostingBatch`` with partial-failure resilience."""
     batch_warnings: list[str] = []
     expected_by_id: dict[str, PostingRecordState] = {
-        str(_get_posting_field(p, "posting_id", "")).strip(): p for p in batch.postings
+        str(get_record_field(p, "posting_id", "")).strip(): p for p in batch.postings
     }
     expected_order = list(expected_by_id.keys())
 
@@ -131,8 +119,8 @@ def extract_batch_skills(
             continue
 
         posting = expected_by_id[pid]
-        desc = str(_get_posting_field(posting, "description", "") or "").strip()
-        truncated = bool(_get_posting_field(posting, "description_truncated", False))
+        desc = str(get_record_field(posting, "description", "") or "").strip()
+        truncated = bool(get_record_field(posting, "description_truncated", False))
 
         status = item.extraction_status
         warning = item.extraction_warning
@@ -218,7 +206,7 @@ def make_skill_extractor_node(
             1 for item in extracted_items if item.extraction_status in ("ok", "partial")
         )
         failed_count = sum(1 for item in extracted_items if item.extraction_status == "failed")
-        now = _utc_now_iso()
+        now = utc_now_iso()
 
         run_note: RunNoteEvent = {
             "event_id": f"skill_extractor_b{batch_plan.total_batches}_n{len(extracted_items)}",

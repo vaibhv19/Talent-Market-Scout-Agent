@@ -1,6 +1,7 @@
 """Configuration package for Talent Market Scout."""
 
 from talent_scout.config.currencies import (
+    COUNTRY_DEFAULT_CURRENCY,
     ISO_4217_ALLOWLIST_VERSION,
     ISO_4217_CIRCULATING_CODES,
     ISO_4217_FUND_CODES,
@@ -26,6 +27,7 @@ from talent_scout.config.settings import (
 )
 
 __all__ = [
+    "COUNTRY_DEFAULT_CURRENCY",
     "ConfigError",
     "DEFAULT_APP_ENV",
     "DEFAULT_GEMINI_MODEL",

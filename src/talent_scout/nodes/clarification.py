@@ -24,6 +24,7 @@ from talent_scout.nodes.clarity_evaluator import (
     _SENIORITY_QUALIFIERS,
 )
 from talent_scout.schemas.state import AgentState
+from talent_scout.utils.helpers import normalize_phrase
 
 MAX_CLARIFICATION_ROUNDS: int = 1
 
@@ -143,11 +144,6 @@ class ClarificationAnswerAssessment(TypedDict):
     raw_answer: str
     resolved_value: str | None
     assumption: str | None
-
-
-def _normalize_phrase(text: str) -> str:
-    """Collapse internal whitespace and lowercase a phrase for deterministic matching."""
-    return " ".join(text.strip().lower().split())
 
 
 def _validate_questions(state: AgentState) -> list[str]:
@@ -375,7 +371,7 @@ def assess_clarification_answer(
     """
     slot = _classify_question_slot(question)
     cleaned = answer.strip()
-    norm = _normalize_phrase(cleaned)
+    norm = normalize_phrase(cleaned)
 
     # 1. Explicit absence of preference (checked before vague so "anything"/"anywhere" stay distinct)
     if norm in _NO_PREFERENCE_PHRASES:
@@ -475,7 +471,7 @@ def assess_clarification_answer(
 
     # 3. Slot-specific refinement & broad-repetition detection
     if slot == "role":
-        orig_norm = _normalize_phrase(original_role)
+        orig_norm = normalize_phrase(original_role)
         if norm in _PLACEHOLDER_ROLE_TOKENS or norm == orig_norm:
             retained = original_role.strip()
             return {
@@ -530,7 +526,7 @@ def assess_clarification_answer(
 
     if slot == "location":
         orig_clean = original_location.strip()
-        orig_norm = _normalize_phrase(orig_clean)
+        orig_norm = normalize_phrase(orig_clean)
         if norm in _PLACEHOLDER_LOCATION_TOKENS or norm == orig_norm:
             return {
                 "slot": slot,
