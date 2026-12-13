@@ -19,6 +19,12 @@ from talent_scout.schemas.analytics import (
     NormalizedSkillFrequency,
 )
 from talent_scout.schemas.state import AnalysisMode, ConfidenceTag, HiringOutlookLabel
+from talent_scout.services.llm import (
+    DEFAULT_STRUCTURED_REPAIR_ATTEMPTS,
+    StructuredOutputMalformedError,
+    invoke_structured_with_repair,
+    validate_repair_attempts,
+)
 from talent_scout.utils.redaction import redact_secrets
 
 # Matches sentence terminators while avoiding splits inside decimal numbers (e.g., 40.91%).
@@ -123,36 +129,20 @@ def build_deterministic_summary_fallback(
     return f"{sentence_1} {sentence_2} {sentence_3}"
 
 
-def _invoke_summary_llm(structured_llm: object, messages: Sequence[Any]) -> str:
-    with_structured = getattr(structured_llm, "with_structured_output", None)
-    if callable(with_structured):
-        runnable = with_structured(MarketSummaryOutput, include_raw=True)
-        raw_result = runnable.invoke(list(messages))
-    elif hasattr(structured_llm, "invoke") and callable(getattr(structured_llm, "invoke")):
-        raw_result = structured_llm.invoke(list(messages))
-    elif callable(structured_llm):
-        raw_result = structured_llm(list(messages))
-    else:
-        raise TypeError("structured_llm must support .with_structured_output() or .invoke().")
-
-    if isinstance(raw_result, Mapping) and (
-        "parsing_error" in raw_result or "parsed" in raw_result
-    ):
-        parsing_error = raw_result.get("parsing_error")
-        if parsing_error is not None:
-            raise ValueError(f"Structured summary parsing_error: {parsing_error}")
-        candidate = raw_result.get("parsed")
-        if candidate is None:
-            raise ValueError("Structured summary output missing 'parsed' payload.")
-    else:
-        candidate = raw_result
-
-    validated = (
-        candidate
-        if isinstance(candidate, MarketSummaryOutput)
-        else MarketSummaryOutput.model_validate(candidate)
+def _invoke_summary_llm(
+    structured_llm: object,
+    messages: Sequence[Any],
+    *,
+    max_repair_attempts: int = DEFAULT_STRUCTURED_REPAIR_ATTEMPTS,
+) -> str:
+    outcome = invoke_structured_with_repair(
+        structured_llm,
+        messages,
+        schema=MarketSummaryOutput,
+        max_repair_attempts=max_repair_attempts,
+        context_label="summary generation",
     )
-    return re.sub(r"\s+", " ", validated.summary.strip())
+    return re.sub(r"\s+", " ", outcome.parsed.summary.strip())
 
 
 def generate_market_summary(
@@ -166,8 +156,10 @@ def generate_market_summary(
     compensation: CompensationStats,
     skills: list[NormalizedSkillFrequency],
     structured_llm: object | None = None,
+    max_repair_attempts: int = DEFAULT_STRUCTURED_REPAIR_ATTEMPTS,
 ) -> SummaryGenerationResult:
     """Generate a validated 2-3 sentence market summary with safe deterministic fallback."""
+    repair_limit = validate_repair_attempts(max_repair_attempts)
     fallback_summary = build_deterministic_summary_fallback(
         role=role,
         location=location,
@@ -198,8 +190,16 @@ def generate_market_summary(
     )
 
     try:
-        candidate_text = _invoke_summary_llm(structured_llm, messages)
-    except (ValidationError, ValueError, TypeError, RuntimeError) as exc:
+        outcome = invoke_structured_with_repair(
+            structured_llm,
+            messages,
+            schema=MarketSummaryOutput,
+            max_repair_attempts=repair_limit,
+            context_label="summary generation",
+        )
+        candidate_text = re.sub(r"\s+", " ", outcome.parsed.summary.strip())
+        repair_warnings = list(outcome.repair_warnings)
+    except (StructuredOutputMalformedError, ValidationError, ValueError, TypeError, RuntimeError) as exc:
         safe_msg = redact_secrets(f"Summary LLM generation fell back cleanly: {exc}")
         return SummaryGenerationResult(
             summary=fallback_summary,
@@ -222,7 +222,8 @@ def generate_market_summary(
             summary=fallback_summary,
             used_fallback=True,
             warnings=[
-                f"Summary LLM output had {count} sentence(s) (expected 2-3); used deterministic fallback."
+                *repair_warnings,
+                f"Summary LLM output had {count} sentence(s) (expected 2-3); used deterministic fallback.",
             ],
         )
 
@@ -230,11 +231,14 @@ def generate_market_summary(
         return SummaryGenerationResult(
             summary=fallback_summary,
             used_fallback=True,
-            warnings=["Summary LLM output contained invalid placeholder text; used deterministic fallback."],
+            warnings=[
+                *repair_warnings,
+                "Summary LLM output contained invalid placeholder text; used deterministic fallback.",
+            ],
         )
 
     return SummaryGenerationResult(
         summary=redact_secrets(candidate_text),
         used_fallback=False,
-        warnings=[],
+        warnings=repair_warnings,
     )
