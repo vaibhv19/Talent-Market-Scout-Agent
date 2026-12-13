@@ -777,4 +777,324 @@ def test_task60_clarification_lifecycle_vague_partial_nopref_malformed_and_threa
     assert any("maximum clarification round cap" in a.lower() for a in second_round_out["clarification_assumptions"])
 
 
+# ---------------------------------------------------------------------------
+# Task 61 — Missing, Hourly, Single-Bound, Mixed FX, and Estimated Salaries
+# ---------------------------------------------------------------------------
+
+
+def test_task61_below_three_disclosed_with_single_bound_predicted_unknown_and_invalid_values() -> None:
+    from talent_scout.schemas.brief import INSUFFICIENT_DISCLOSED_SALARY_TEXT
+
+    def _mixed_salary_fetcher(_state: Any) -> dict[str, object]:
+        postings = [
+            # 2 valid closed-range disclosed annual postings (< 3 minimum!)
+            {
+                "posting_id": "sal-closed-1",
+                "source": "adzuna",
+                "title": "Data Engineer",
+                "company": "Co 1",
+                "location_display": "Austin, TX",
+                "description": "Python and SQL.",
+                "salary_min": 110000,
+                "salary_max": 130000,
+                "salary_is_predicted": False,
+                "salary_currency": "USD",
+                "salary_period": "annual",
+                "redirect_url": "https://www.adzuna.com/details/sal-closed-1",
+            },
+            {
+                "posting_id": "sal-closed-2",
+                "source": "adzuna",
+                "title": "Data Engineer",
+                "company": "Co 2",
+                "location_display": "Austin, TX",
+                "description": "Python and SQL.",
+                "salary_min": 130000,
+                "salary_max": 150000,
+                "salary_is_predicted": False,
+                "salary_currency": "USD",
+                "salary_period": "annual",
+                "redirect_url": "https://www.adzuna.com/details/sal-closed-2",
+            },
+            # Min-only and max-only single-bound disclosed (retained as postings, excluded from percentiles)
+            {
+                "posting_id": "sal-min-only",
+                "source": "adzuna",
+                "title": "Data Engineer",
+                "company": "Co 3",
+                "location_display": "Austin, TX",
+                "description": "Python and SQL.",
+                "salary_min": 100000,
+                "salary_max": None,
+                "salary_is_predicted": False,
+                "salary_currency": "USD",
+                "salary_period": "annual",
+                "redirect_url": "https://www.adzuna.com/details/sal-min-only",
+            },
+            {
+                "posting_id": "sal-max-only",
+                "source": "adzuna",
+                "title": "Data Engineer",
+                "company": "Co 4",
+                "location_display": "Austin, TX",
+                "description": "Python and SQL.",
+                "salary_min": None,
+                "salary_max": 180000,
+                "salary_is_predicted": False,
+                "salary_currency": "USD",
+                "salary_period": "annual",
+                "redirect_url": "https://www.adzuna.com/details/sal-max-only",
+            },
+            # Disclosed with unknown salary_period
+            {
+                "posting_id": "sal-unknown-period",
+                "source": "adzuna",
+                "title": "Data Engineer",
+                "company": "Co 5",
+                "location_display": "Austin, TX",
+                "description": "Python and SQL.",
+                "salary_min": 90000,
+                "salary_max": 110000,
+                "salary_is_predicted": False,
+                "salary_currency": "USD",
+                "salary_period": "unknown",
+                "redirect_url": "https://www.adzuna.com/details/sal-unknown-period",
+            },
+            # Mixed foreign currency (GBP) & invalid explicit FX ("XYZ")
+            {
+                "posting_id": "sal-gbp",
+                "source": "adzuna",
+                "title": "Data Engineer",
+                "company": "Co 6",
+                "location_display": "Austin, TX",
+                "description": "Python and SQL.",
+                "salary_min": 70000,
+                "salary_max": 90000,
+                "salary_is_predicted": False,
+                "salary_currency": "GBP",
+                "salary_period": "annual",
+                "redirect_url": "https://www.adzuna.com/details/sal-gbp",
+            },
+            {
+                "posting_id": "sal-bad-fx",
+                "source": "adzuna",
+                "title": "Data Engineer",
+                "company": "Co 7",
+                "location_display": "Austin, TX",
+                "description": "Python and SQL.",
+                "salary_min": 95000,
+                "salary_max": 115000,
+                "salary_is_predicted": False,
+                "salary_currency": "XYZ",
+                "salary_period": "annual",
+                "redirect_url": "https://www.adzuna.com/details/sal-bad-fx",
+            },
+            # Invalid numeric / non-positive / missing salaries
+            {
+                "posting_id": "sal-zero",
+                "source": "adzuna",
+                "title": "Data Engineer",
+                "company": "Co 8",
+                "location_display": "Austin, TX",
+                "description": "Python and SQL.",
+                "salary_min": 0,
+                "salary_max": 100000,
+                "salary_is_predicted": False,
+                "salary_currency": "USD",
+                "salary_period": "annual",
+                "redirect_url": "https://www.adzuna.com/details/sal-zero",
+            },
+            {
+                "posting_id": "sal-missing",
+                "source": "adzuna",
+                "title": "Data Engineer",
+                "company": "Co 9",
+                "location_display": "Austin, TX",
+                "description": "Python and SQL.",
+                "salary_min": None,
+                "salary_max": None,
+                "salary_is_predicted": None,
+                "redirect_url": "https://www.adzuna.com/details/sal-missing",
+            },
+            # Unknown classification (salary_is_predicted=None)
+            {
+                "posting_id": "sal-unk-cls",
+                "source": "adzuna",
+                "title": "Data Engineer",
+                "company": "Co 10",
+                "location_display": "Austin, TX",
+                "description": "Python and SQL.",
+                "salary_min": 200000,
+                "salary_max": 300000,
+                "salary_is_predicted": None,
+                "salary_currency": "USD",
+                "salary_period": "annual",
+                "redirect_url": "https://www.adzuna.com/details/sal-unk-cls",
+            },
+            # Predicted estimates excluded from primary median/IQR
+            *[
+                {
+                    "posting_id": f"sal-pred-{i}",
+                    "source": "adzuna",
+                    "title": "Data Engineer",
+                    "company": f"Co {10 + i}",
+                    "location_display": "Austin, TX",
+                    "description": "Python and SQL.",
+                    "salary_min": 400000,
+                    "salary_max": 500000,
+                    "salary_is_predicted": True,
+                    "inferred_currency": "USD",
+                    "salary_period": "annual",
+                    "redirect_url": f"https://www.adzuna.com/details/sal-pred-{i}",
+                }
+                for i in range(1, 5)
+            ],
+        ]
+        return {
+            "current_stage": "job_fetcher",
+            "api_total_count": len(postings),
+            "api_requests_made": 1,
+            "raw_retrieval_batches": {"r0_mixed_sal": postings},
+        }
+
+    runner = TalentMarketScoutRunner(
+        job_fetcher=_mixed_salary_fetcher,
+        brief_generator_llm=_SummaryStubLLM(
+            "Analysis across 14 Data Engineer postings in Austin found only 2 eligible employer-disclosed closed ranges. "
+            "Predicted estimates, single-bound records, unknown periods, and foreign-currency rows were excluded from primary pay bands."
+        ),
+    )
+    res = runner.start_run(
+        thread_id="task61-mixed-salary",
+        raw_request={"role": "Data Engineer", "location": "Austin, TX", "currency": "USD"},
+    )
+    assert res.interrupted is False
+    assert res.market_brief is not None
+
+    brief = res.market_brief
+    assert brief.demand_and_volume.analysed_postings_count == 14
+    # Only the 2 verified USD closed-range annual postings enter median/P25/P75 (midpoints 120k and 140k)
+    assert brief.compensation.median_salary == 130000.0
+    assert brief.compensation.p25_salary == 125000.0
+    assert brief.compensation.p75_salary == 135000.0
+    assert brief.compensation.predicted_salary_count == 4
+    assert brief.compensation.unknown_classification_salary_count == 1
+    assert brief.compensation.unknown_period_excluded_count == 1
+    assert brief.recommendations.recommended_salary_band == INSUFFICIENT_DISCLOSED_SALARY_TEXT
+    assert brief.hiring_outlook == "COMPETITIVE"
+    comp_insight = [ins for ins in brief.insights if "compensation" in ins.finding.lower() or "salary" in ins.finding.lower()][0]
+    assert comp_insight.confidence == "LOW"
+    assert comp_insight.supporting_postings_count == 2
+    assert_brief_evidence_integrity(brief, res.state["filtered_postings"], verified_disclosed_salary_count=2)
+
+
+def test_task61_multi_period_disclosed_normalization_unlocks_salary_band_at_three_or_more() -> None:
+    def _multi_period_fetcher(_state: Any) -> dict[str, object]:
+        postings = [
+            # Hourly: $50-$70/hr -> midpoint $60 * 2080 = $124,800/yr
+            {
+                "posting_id": "mp-hr",
+                "source": "adzuna",
+                "title": "Data Engineer",
+                "company": "Hourly Co",
+                "location_display": "Austin, TX",
+                "description": "Python and SQL.",
+                "salary_min": 50,
+                "salary_max": 70,
+                "salary_is_predicted": False,
+                "salary_currency": "USD",
+                "salary_period": "hourly",
+                "redirect_url": "https://www.adzuna.com/details/mp-hr",
+            },
+            # Monthly: $9k-$11k/mo -> midpoint $10k * 12 = $120,000/yr
+            {
+                "posting_id": "mp-mo",
+                "source": "adzuna",
+                "title": "Data Engineer",
+                "company": "Monthly Co",
+                "location_display": "Austin, TX",
+                "description": "Python and SQL.",
+                "salary_min": 9000,
+                "salary_max": 11000,
+                "salary_is_predicted": False,
+                "salary_currency": "USD",
+                "salary_period": "monthly",
+                "redirect_url": "https://www.adzuna.com/details/mp-mo",
+            },
+            # Daily: $450-$550/day -> midpoint $500 * 260 = $130,000/yr
+            {
+                "posting_id": "mp-day",
+                "source": "adzuna",
+                "title": "Data Engineer",
+                "company": "Daily Co",
+                "location_display": "Austin, TX",
+                "description": "Python and SQL.",
+                "salary_min": 450,
+                "salary_max": 550,
+                "salary_is_predicted": False,
+                "salary_currency": "USD",
+                "salary_period": "daily",
+                "redirect_url": "https://www.adzuna.com/details/mp-day",
+            },
+            # Weekly: $2k-$3k/wk -> midpoint $2.5k * 52 = $130,000/yr
+            {
+                "posting_id": "mp-wk",
+                "source": "adzuna",
+                "title": "Data Engineer",
+                "company": "Weekly Co",
+                "location_display": "Austin, TX",
+                "description": "Python and SQL.",
+                "salary_min": 2000,
+                "salary_max": 3000,
+                "salary_is_predicted": False,
+                "salary_currency": "USD",
+                "salary_period": "weekly",
+                "redirect_url": "https://www.adzuna.com/details/mp-wk",
+            },
+            *[
+                {
+                    "posting_id": f"mp-base-{i}",
+                    "source": "adzuna",
+                    "title": "Data Engineer",
+                    "company": f"Annual Co {i}",
+                    "location_display": "Austin, TX",
+                    "description": "Python and SQL.",
+                    "salary_min": None,
+                    "salary_max": None,
+                    "salary_is_predicted": None,
+                    "redirect_url": f"https://www.adzuna.com/details/mp-base-{i}",
+                }
+                for i in range(1, 7)
+            ],
+        ]
+        return {
+            "current_stage": "job_fetcher",
+            "api_total_count": 10,
+            "api_requests_made": 1,
+            "raw_retrieval_batches": {"r0_mp": postings},
+        }
+
+    runner = TalentMarketScoutRunner(
+        job_fetcher=_multi_period_fetcher,
+        brief_generator_llm=_SummaryStubLLM(
+            "Analysis across 10 Data Engineer postings normalized hourly, daily, weekly, and monthly disclosed ranges to annual USD. "
+            "Verified employer-disclosed median compensation provides an initial market band."
+        ),
+    )
+    res = runner.start_run(
+        thread_id="task61-multi-period",
+        raw_request={"role": "Data Engineer", "location": "Austin, TX", "currency": "USD"},
+    )
+    assert res.market_brief is not None
+    comp = res.market_brief.compensation
+    assert comp.disclosed_salary_count == 4
+    # Values: [120000.0, 124800.0, 130000.0, 130000.0] -> median 127400.0
+    assert comp.median_salary == 127400.0
+    assert comp.salary_period == "annual"
+    assert "USD" in res.market_brief.recommendations.recommended_salary_band
+    assert "per year" in res.market_brief.recommendations.recommended_salary_band
+    assert_brief_evidence_integrity(res.market_brief, res.state["filtered_postings"], verified_disclosed_salary_count=4)
+
+
+
 

@@ -422,3 +422,52 @@ def test_full_phase5_graph_executes_skill_extraction_normalization_demand_and_co
     assert comp.predicted_salary_count == 3
     assert comp.reporting_currency == "INR"
     assert comp.median_salary is not None
+
+
+def test_task61_all_periods_invalid_bounds_invalid_fx_and_mixed_currency_isolation() -> None:
+    import math
+
+    # Period conversions to annual: hourly (*2080), daily (*260), weekly (*52), monthly (*12), annual (*1)
+    assert normalize_posting_salary("h", 40, 60, False, "USD", None, "hourly").normalized_value == 104000.0
+    assert normalize_posting_salary("d", 300, 500, False, "USD", None, "daily").normalized_value == 104000.0
+    assert normalize_posting_salary("w", 1500, 2500, False, "USD", None, "weekly").normalized_value == 104000.0
+    assert normalize_posting_salary("m", 8000, 10000, False, "USD", None, "monthly").normalized_value == 108000.0
+    assert normalize_posting_salary("a", 100000, 120000, False, "USD", None, "annual").normalized_value == 110000.0
+
+    # Unknown period preserved in dataset but excluded from normalized benchmark
+    unk_period = normalize_posting_salary("u", 100000, 120000, False, "USD", None, "unknown")
+    assert unk_period.salary_available is True
+    assert unk_period.normalized_value is None
+    assert unk_period.exclusion_reason == "unknown_salary_period"
+
+    # Zero, negative, NaN, inf, inverted bounds, and invalid FX codes rejected cleanly
+    for bad_id, s_min, s_max in (
+        ("zero", 0, 100000),
+        ("neg", -5000, 100000),
+        ("nan", float("nan"), 100000),
+        ("inf", 80000, float("inf")),
+        ("inv", 150000, 90000),
+    ):
+        res_bad = normalize_posting_salary(bad_id, s_min, s_max, False, "USD", None, "annual")
+        assert res_bad.salary_available is False
+        assert res_bad.normalized_value is None
+        assert res_bad.warnings
+
+    bad_fx = normalize_posting_salary("fx", 100000, 120000, False, "ZZZ", "USD", "annual")
+    assert bad_fx.effective_currency is None
+    assert bad_fx.currency_provenance == "unknown"
+    assert any("Invalid explicit salary_currency" in w for w in bad_fx.warnings)
+
+    # Mixed currencies with no explicit reporting_currency refuse cross-currency pooling
+    mixed = analyze_compensation(
+        [
+            {"posting_id": "usd-1", "salary_min": 100000, "salary_max": 120000, "salary_is_predicted": False, "salary_currency": "USD", "salary_period": "annual"},
+            {"posting_id": "inr-1", "salary_min": 1000000, "salary_max": 1200000, "salary_is_predicted": False, "salary_currency": "INR", "salary_period": "annual"},
+        ],
+        reporting_currency=None,
+    )
+    assert mixed.compensation_stats.median_salary is None
+    assert mixed.currency_mismatch_excluded_count == 2
+    assert any("cross-currency pooling" in w for w in mixed.warnings)
+    assert math.isclose(mixed.compensation_stats.disclosure_pct, 100.0)
+

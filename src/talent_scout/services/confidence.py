@@ -32,6 +32,7 @@ from talent_scout.schemas.state import (
     PostingRecordState,
     PostingSkillExtractionState,
 )
+from talent_scout.services.compensation import analyze_compensation
 
 ConsistencyLevel = Literal["strong", "moderate", "weak"]
 InsightKind = Literal["skill", "compensation", "demand"]
@@ -321,27 +322,15 @@ def _compute_verified_closed_disclosed_count(
 ) -> int:
     if not filtered_postings:
         return 0
-    # Use exact posting attributes when available to align verified closed-range + known period.
-    count = 0
-    for p in filtered_postings:
-        smin = _get_field(p, "salary_min", None)
-        smax = _get_field(p, "salary_max", None)
-        pred = _get_field(p, "salary_is_predicted", None)
-        period = str(_get_field(p, "salary_period", "unknown") or "unknown")
-        if (
-            pred is False
-            and period != "unknown"
-            and isinstance(smin, (int, float))
-            and not isinstance(smin, bool)
-            and isinstance(smax, (int, float))
-            and not isinstance(smax, bool)
-            and smin > 0
-            and smax >= smin
-        ):
-            count += 1
-    if count > 0 or compensation.median_salary is None:
-        return count
-    # Fallback if caller provided synthetic CompensationStats without detailed posting salary fields
+    # Delegate strictly to compensation normalization so closed-range, known-period,
+    # finite-bound, and reporting_currency isolation match CompensationStats 1-to-1.
+    comp_check = analyze_compensation(
+        filtered_postings,
+        reporting_currency=compensation.reporting_currency,
+    )
+    if comp_check.compensation_stats.salary_available_count > 0 or compensation.median_salary is None:
+        return comp_check.verified_signal_bearing_count
+    # Fallback when caller supplied synthetic CompensationStats without posting salary fields.
     return max(0, compensation.disclosed_salary_count - compensation.unknown_period_excluded_count)
 
 
