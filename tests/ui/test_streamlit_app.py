@@ -1170,3 +1170,279 @@ def test_plan_approval_duplicate_resume_and_lost_checkpoint_guards(
     assert at.session_state["ui_run_status"] == "initialized"
     assert at.session_state["ui_thread_id"] != first_thread
     assert any("expired after an app restart" in m.value for m in at.markdown)
+
+
+def test_public_deployment_access_code_and_run_quota_guards(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ui_app.reset_process_live_run_counter()
+    brief = _make_sample_brief()
+    runner = FakeRunner(next_start_result=_completed_result(brief))
+    _patch_runner(monkeypatch, runner)
+
+    # 1. Production mode without APP_ACCESS_CODE fails closed with 0 runner calls
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("APP_ACCESS_CODE", raising=False)
+    monkeypatch.delenv("ALLOW_UNAUTHENTICATED_PUBLIC_RUNS", raising=False)
+
+    at_unprot = AppTest.from_file(APP_FILE).run()
+    at_unprot.text_input(key="intake_role").set_value("Data Analyst")
+    at_unprot.text_input(key="intake_location").set_value("Bangalore")
+    at_unprot.form_submit_button[0].click().run()
+    assert len(runner.start_calls) == 0
+    assert at_unprot.session_state["ui_run_status"] == "initialized"
+    assert any("APP_ACCESS_CODE" in m.value for m in at_unprot.markdown)
+
+    # 2. APP_ACCESS_CODE + MAX_LIVE_RUNS_PER_SESSION=1 + MAX_LIVE_RUNS_TOTAL=1
+    monkeypatch.setenv("APP_ACCESS_CODE", "joveo-demo-123")
+    monkeypatch.setenv("MAX_LIVE_RUNS_PER_SESSION", "1")
+    monkeypatch.setenv("MAX_LIVE_RUNS_TOTAL", "1")
+
+    at = AppTest.from_file(APP_FILE).run()
+    # Wrong passcode blocks execution
+    at.sidebar.text_input(key="ui_access_code_input").set_value("wrong-code")
+    at.text_input(key="intake_role").set_value("Data Analyst")
+    at.text_input(key="intake_location").set_value("Bangalore")
+    at.form_submit_button[0].click().run()
+    assert len(runner.start_calls) == 0
+
+    # Valid passcode unlocks and completes 1 run (consuming 1/1 quota)
+    at.sidebar.text_input(key="ui_access_code_input").set_value("joveo-demo-123")
+    at.text_input(key="intake_role").set_value("Data Analyst")
+    at.text_input(key="intake_location").set_value("Bangalore")
+    at.form_submit_button[0].click().run()
+    assert len(runner.start_calls) == 1
+    assert at.session_state["ui_run_status"] == "completed"
+    assert at.session_state["ui_session_live_runs"] == 1
+    assert ui_app.get_process_live_runs() == 1
+
+    # Second run in session is blocked at 0 API calls by MAX_LIVE_RUNS_PER_SESSION
+    at.button(key="top_new_search").click().run()
+    at.text_input(key="intake_role").set_value("Data Analyst")
+    at.text_input(key="intake_location").set_value("Bangalore")
+    at.form_submit_button[0].click().run()
+    assert len(runner.start_calls) == 1
+    assert any("Session live-run limit" in m.value for m in at.markdown)
+
+    # Separate session is also blocked by process-wide MAX_LIVE_RUNS_TOTAL=1
+    at_other = AppTest.from_file(APP_FILE).run()
+    at_other.sidebar.text_input(key="ui_access_code_input").set_value("joveo-demo-123")
+    at_other.text_input(key="intake_role").set_value("Data Analyst")
+    at_other.text_input(key="intake_location").set_value("Bangalore")
+    at_other.form_submit_button[0].click().run()
+    assert len(runner.start_calls) == 1
+    assert any("Instance live-run limit" in m.value for m in at_other.markdown)
+    ui_app.reset_process_live_run_counter()
+
+
+def test_live_api_kill_switch_and_cancel_does_not_spend_run_quota(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ui_app.reset_process_live_run_counter()
+    cancelled_result = BriefExecutionResult(
+        thread_id="t-plan",
+        interrupted=False,
+        interrupt_payload=None,
+        state={"run_status": "cancelled", "api_requests_made": 0},
+        market_brief=None,
+        brief_json=None,
+        brief_markdown=None,
+    )
+    runner = FakeRunner(
+        next_start_result=_plan_approval_interrupt_result(),
+        next_resume_result=cancelled_result,
+    )
+    _patch_runner(monkeypatch, runner)
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("APP_ACCESS_CODE", "joveo-demo-123")
+    monkeypatch.setenv("MAX_LIVE_RUNS_PER_SESSION", "1")
+    monkeypatch.setenv("MAX_LIVE_RUNS_TOTAL", "1")
+
+    # Interrupt + Cancel Search does NOT increment session or process quota
+    at = AppTest.from_file(APP_FILE).run()
+    at.sidebar.text_input(key="ui_access_code_input").set_value("joveo-demo-123")
+    at.text_input(key="intake_role").set_value("Rust Developer")
+    at.text_input(key="intake_location").set_value("Bangalore")
+    at.form_submit_button[0].click().run()
+    assert ui_app.get_process_live_runs() == 0
+
+    runner.snapshot_next = ("search_approval",)
+    runner.snapshot_values = {"role": "Rust Developer", "location": "Bangalore"}
+    cancel_btn = next(
+        btn
+        for btn in at.form_submit_button
+        if btn.label == "Cancel Search (Spend 0 Adzuna Calls)"
+    )
+    cancel_btn.click().run()
+    assert at.session_state["ui_run_status"] == "cancelled"
+    assert at.session_state["ui_session_live_runs"] == 0
+    assert ui_app.get_process_live_runs() == 0
+
+    # LIVE_API_ENABLED=false kill switch blocks execution immediately
+    monkeypatch.setenv("LIVE_API_ENABLED", "false")
+    at.button(key="cancelled_reset_btn").click().run()
+    at.text_input(key="intake_role").set_value("Data Analyst")
+    at.text_input(key="intake_location").set_value("Bangalore")
+    at.form_submit_button[0].click().run()
+    assert len(runner.start_calls) == 1
+    assert any("LIVE_API_ENABLED=false" in m.value for m in at.markdown)
+    ui_app.reset_process_live_run_counter()
+
+
+def test_quota_accounting_exception_retention_and_pre_api_release(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ui_app.reset_process_live_run_counter()
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("APP_ACCESS_CODE", "joveo-demo-123")
+    monkeypatch.setenv("LIVE_API_ENABLED", "true")
+    monkeypatch.setenv("MAX_LIVE_RUNS_PER_SESSION", "2")
+    monkeypatch.setenv("MAX_LIVE_RUNS_TOTAL", "1")
+
+    # 1. Pre-API ConfigError during lazy runner creation releases process slot and keeps session=0.
+    def _broken_build_runner() -> Any:
+        raise ui_app.ConfigError("Missing required environment variable(s): GEMINI_API_KEY")
+
+    monkeypatch.setattr(ui_app, "build_default_runner", _broken_build_runner)
+    at_cfg = AppTest.from_file(APP_FILE).run()
+    at_cfg.sidebar.text_input(key="ui_access_code_input").set_value("joveo-demo-123")
+    at_cfg.text_input(key="intake_role").set_value("Data Analyst")
+    at_cfg.text_input(key="intake_location").set_value("Bangalore")
+    at_cfg.form_submit_button[0].click().run()
+    assert at_cfg.session_state["ui_run_status"] == "failed"
+    assert at_cfg.session_state["ui_session_live_runs"] == 0
+    assert ui_app.get_process_live_runs() == 0
+
+    # 2. Pre-API fatal intake result releases process slot and keeps session=0.
+    intake_error_result = BriefExecutionResult(
+        thread_id="t-intake-err",
+        interrupted=False,
+        interrupt_payload=None,
+        state={
+            "current_stage": "intake",
+            "run_status": "failed",
+            "is_fatal_error": True,
+            "api_requests_made": 0,
+            "errors": ["Invalid hiring request"],
+        },
+        market_brief=None,
+        brief_json=None,
+        brief_markdown=None,
+    )
+    runner_intake = FakeRunner(next_start_result=intake_error_result)
+    _patch_runner(monkeypatch, runner_intake)
+    at_intake = AppTest.from_file(APP_FILE).run()
+    at_intake.sidebar.text_input(key="ui_access_code_input").set_value("joveo-demo-123")
+    at_intake.text_input(key="intake_role").set_value("Data Analyst")
+    at_intake.text_input(key="intake_location").set_value("Bangalore")
+    at_intake.form_submit_button[0].click().run()
+    assert at_intake.session_state["ui_run_status"] == "failed"
+    assert at_intake.session_state["ui_session_live_runs"] == 0
+    assert ui_app.get_process_live_runs() == 0
+
+    # 3. Unexpected exception inside start_run retains process slot and increments session runs.
+    class _ExplodingStartRunner(FakeRunner):
+        def start_run(self, **kwargs: Any) -> BriefExecutionResult:
+            self.start_calls.append(kwargs)
+            raise RuntimeError("Downstream failure after API dispatch")
+
+    _patch_runner(monkeypatch, _ExplodingStartRunner())
+    at_boom = AppTest.from_file(APP_FILE).run()
+    at_boom.sidebar.text_input(key="ui_access_code_input").set_value("joveo-demo-123")
+    at_boom.text_input(key="intake_role").set_value("Data Analyst")
+    at_boom.text_input(key="intake_location").set_value("Bangalore")
+    at_boom.form_submit_button[0].click().run()
+    assert at_boom.session_state["ui_run_status"] == "failed"
+    assert at_boom.session_state["ui_session_live_runs"] == 1
+    assert ui_app.get_process_live_runs() == 1
+
+    # Next session is now blocked by retained process-local slot.
+    at_next = AppTest.from_file(APP_FILE).run()
+    at_next.sidebar.text_input(key="ui_access_code_input").set_value("joveo-demo-123")
+    at_next.text_input(key="intake_role").set_value("Data Analyst")
+    at_next.text_input(key="intake_location").set_value("Bangalore")
+    at_next.form_submit_button[0].click().run()
+    assert any("Instance live-run limit" in m.value for m in at_next.markdown)
+
+    ui_app.reset_process_live_run_counter()
+
+
+def test_quota_accounting_resume_exception_and_kill_switch_on_resume(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ui_app.reset_process_live_run_counter()
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("APP_ACCESS_CODE", "joveo-demo-123")
+    monkeypatch.setenv("LIVE_API_ENABLED", "true")
+    monkeypatch.setenv("MAX_LIVE_RUNS_PER_SESSION", "2")
+    monkeypatch.setenv("MAX_LIVE_RUNS_TOTAL", "1")
+
+    # 1. LIVE_API_ENABLED toggled to false mid-interrupt blocks approve resume, still allows cancel.
+    cancelled_result = BriefExecutionResult(
+        thread_id="t-plan",
+        interrupted=False,
+        interrupt_payload=None,
+        state={"run_status": "cancelled", "api_requests_made": 0},
+        market_brief=None,
+        brief_json=None,
+        brief_markdown=None,
+    )
+    runner_pause = FakeRunner(
+        next_start_result=_plan_approval_interrupt_result(),
+        next_resume_result=cancelled_result,
+    )
+    _patch_runner(monkeypatch, runner_pause)
+    at = AppTest.from_file(APP_FILE).run()
+    at.sidebar.text_input(key="ui_access_code_input").set_value("joveo-demo-123")
+    at.text_input(key="intake_role").set_value("Rust Developer")
+    at.text_input(key="intake_location").set_value("Bangalore")
+    at.form_submit_button[0].click().run()
+    assert ui_app.get_process_live_runs() == 0
+
+    runner_pause.snapshot_next = ("search_approval",)
+    runner_pause.snapshot_values = {"role": "Rust Developer", "location": "Bangalore"}
+    monkeypatch.setenv("LIVE_API_ENABLED", "false")
+
+    approve_btn = next(
+        btn for btn in at.form_submit_button if btn.label == "Approve & Fetch Postings"
+    )
+    approve_btn.click().run()
+    assert len(runner_pause.resume_calls) == 0
+    assert any("LIVE_API_ENABLED=false" in m.value for m in at.markdown)
+
+    cancel_btn = next(
+        btn
+        for btn in at.form_submit_button
+        if btn.label == "Cancel Search (Spend 0 Adzuna Calls)"
+    )
+    cancel_btn.click().run()
+    assert len(runner_pause.resume_calls) == 1
+    assert at.session_state["ui_run_status"] == "cancelled"
+    assert ui_app.get_process_live_runs() == 0
+
+    # 2. Unexpected exception during approve resume retains process slot and increments session=1.
+    class _ExplodingResumeRunner(FakeRunner):
+        def resume_run(self, **kwargs: Any) -> BriefExecutionResult:
+            self.resume_calls.append(kwargs)
+            raise RuntimeError("Adzuna/LLM resume error mid-execution")
+
+    monkeypatch.setenv("LIVE_API_ENABLED", "true")
+    runner_boom = _ExplodingResumeRunner(next_start_result=_plan_approval_interrupt_result())
+    _patch_runner(monkeypatch, runner_boom)
+    at2 = AppTest.from_file(APP_FILE).run()
+    at2.sidebar.text_input(key="ui_access_code_input").set_value("joveo-demo-123")
+    at2.text_input(key="intake_role").set_value("Rust Developer")
+    at2.text_input(key="intake_location").set_value("Bangalore")
+    at2.form_submit_button[0].click().run()
+    assert ui_app.get_process_live_runs() == 0
+
+    runner_boom.snapshot_next = ("search_approval",)
+    runner_boom.snapshot_values = {"role": "Rust Developer", "location": "Bangalore"}
+    approve_btn2 = next(
+        btn for btn in at2.form_submit_button if btn.label == "Approve & Fetch Postings"
+    )
+    approve_btn2.click().run()
+    assert at2.session_state["ui_run_status"] == "failed"
+    assert at2.session_state["ui_session_live_runs"] == 1
+    assert ui_app.get_process_live_runs() == 1
+    ui_app.reset_process_live_run_counter()

@@ -10,3 +10,12 @@ primaryColor = "#1D4ED8"
 backgroundColor = "#F1F3F6"
 secondaryBackgroundColor = "#FFFFFF"
 textColor = "#111827"
+
+[server]
+headless = true
+address = "0.0.0.0"
+enableCORS = true
+enableXsrfProtection = true
+
+[browser]
+gatherUsageStats = false

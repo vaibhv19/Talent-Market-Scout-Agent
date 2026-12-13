@@ -32,12 +32,19 @@ TEST_APP_ID = "retry_test_app_id_4455"
 TEST_APP_KEY = "retry_test_secret_key_8899"
 
 
-def _make_settings(*, app_env: str = "development") -> Settings:
+def _make_settings(
+    *,
+    app_env: str = "development",
+    adzuna_enable_retries: bool = False,
+    adzuna_max_retries: int | None = None,
+) -> Settings:
     return Settings(
         adzuna_app_id=SecretStr(TEST_APP_ID),
         adzuna_app_key=SecretStr(TEST_APP_KEY),
         gemini_api_key=SecretStr("retry_test_gemini_key_1122"),
         app_env=app_env,
+        adzuna_enable_retries=adzuna_enable_retries,
+        adzuna_max_retries=adzuna_max_retries,
     )
 
 
@@ -132,13 +139,31 @@ def test_environment_and_constructor_retry_precedence() -> None:
     dev_default = AdzunaClient(settings=_make_settings(app_env="development"))
     assert dev_default.retry_policy.max_retries == 0
 
+    # Production no longer enables automatic retries unless explicitly configured.
     prod_default = AdzunaClient(settings=_make_settings(app_env="production"))
-    assert prod_default.retry_policy == DEFAULT_ADZUNA_RETRY_POLICY
+    assert prod_default.retry_policy == NO_RETRY_POLICY
+
+    prod_explicit = AdzunaClient(
+        settings=_make_settings(app_env="production", adzuna_enable_retries=True)
+    )
+    assert prod_explicit.retry_policy == DEFAULT_ADZUNA_RETRY_POLICY
+
+    prod_bounded = AdzunaClient(
+        settings=_make_settings(
+            app_env="production",
+            adzuna_enable_retries=True,
+            adzuna_max_retries=1,
+        )
+    )
+    assert prod_bounded.retry_policy.max_retries == 1
 
     explicit_dev = AdzunaClient(settings=_make_settings(app_env="development"), max_retries=2)
     assert explicit_dev.retry_policy.max_retries == 2
 
-    disabled_prod = AdzunaClient(settings=_make_settings(app_env="production"), enable_retries=False)
+    disabled_prod = AdzunaClient(
+        settings=_make_settings(app_env="production", adzuna_enable_retries=True),
+        enable_retries=False,
+    )
     assert disabled_prod.retry_policy.max_retries == 0
 
     with pytest.raises(AdzunaRequestValidationError):

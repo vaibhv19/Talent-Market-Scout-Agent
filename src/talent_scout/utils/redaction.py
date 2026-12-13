@@ -29,11 +29,12 @@ _SENSITIVE_BEARER_RE = re.compile(
     flags=re.IGNORECASE,
 )
 _SENSITIVE_ENV_RE = re.compile(
-    r"(\b(?:ADZUNA_APP_ID|ADZUNA_APP_KEY|GEMINI_API_KEY)\s*[:=]\s*['\"]?)"
+    r"(\b(?:ADZUNA_APP_ID|ADZUNA_APP_KEY|GEMINI_API_KEY|APP_ACCESS_CODE)\s*[:=]\s*['\"]?)"
     + rf"(?!{_REDACTED_TOKEN_BOUNDARY})"
     + r"(?:\[REDACTED\]|[^\s'\",;}\]])+",
     flags=re.IGNORECASE,
 )
+_BARE_GOOGLE_KEY_RE = re.compile(r"\bAIza[0-9A-Za-z\-_]{16,}\b")
 
 
 def redact_secrets(text: str, secrets: Iterable[str | None] = ()) -> str:
@@ -55,6 +56,7 @@ def redact_secrets(text: str, secrets: Iterable[str | None] = ()) -> str:
     cleaned = _SENSITIVE_HEADER_RE.sub(rf"\1{REDACTED_PLACEHOLDER}", cleaned)
     cleaned = _SENSITIVE_BEARER_RE.sub(rf"\1{REDACTED_PLACEHOLDER}", cleaned)
     cleaned = _SENSITIVE_ENV_RE.sub(rf"\1{REDACTED_PLACEHOLDER}", cleaned)
+    cleaned = _BARE_GOOGLE_KEY_RE.sub(REDACTED_PLACEHOLDER, cleaned)
     return cleaned
 
 

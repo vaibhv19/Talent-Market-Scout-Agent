@@ -2,7 +2,7 @@
 
 A human-in-the-loop (HITL), evidence-backed talent market research assistant built with **LangGraph**, **LangChain**, **Google Gemini**, **Pydantic v2**, **Adzuna Jobs API**, and **Streamlit** for Joveo Customer Success Managers (CSMs).
 
-> **Current Project Status (Phase 11 Complete on `develop`):** Core application, HITL workflows, deterministic analytics, Streamlit UI, LangGraph `Store` preference persistence, the offline test suite (`517` passing tests), and the live sample market briefs (**Tasks 74–75** under `samples/`) are complete on `develop`. Hosted deployment (**Task 71**) has not been deployed.
+> **Current Project Status (Task 82 Complete; Task 71 Deployment Readiness Prepared on `develop`):** Core application, HITL workflows, deterministic analytics, Streamlit UI, LangGraph `Store` preference persistence, the offline test suite, live sample market briefs (**Tasks 74–75** under `samples/`), fresh-clone verification (**Task 82**), and Render/Cloudflare deployment configuration (**Task 71** config/docs) are on `develop`. Hosted deployment has not yet been provisioned.
 
 ---
 
@@ -29,7 +29,7 @@ A human-in-the-loop (HITL), evidence-backed talent market research assistant bui
 - [19. LangGraph Store Preference Persistence](#19-langgraph-store-preference-persistence)
 - [20. Testing & Verification Commands](#20-testing--verification-commands)
 - [21. Security & API Quota Safeguards](#21-security--api-quota-safeguards)
-- [22. Known Limitations & Development Status](#22-known-limitations--development-status)
+- [22. Technical & Data Limitations](#22-technical--data-limitations)
 
 ---
 
@@ -244,24 +244,42 @@ The template in [`.env.example`](.env.example) defines all environment variables
 # Adzuna Jobs API
 ADZUNA_APP_ID=your_app_id
 ADZUNA_APP_KEY=your_app_key
+ADZUNA_ENABLE_RETRIES=false
+# ADZUNA_MAX_RETRIES=0
 
 # Google Gemini
 GEMINI_API_KEY=your_gemini_api_key
 GEMINI_MODEL=gemini-3.5-flash-lite
 
-# Application
+# Application & Logging
 APP_ENV=development
 LOG_LEVEL=INFO
+
+# Public Deployment Safeguards (optional locally; hosted render.yaml sets LIVE_API_ENABLED=false)
+LIVE_API_ENABLED=true
+# APP_ACCESS_CODE=your_demo_passcode
+# ALLOW_UNAUTHENTICATED_PUBLIC_RUNS=false
+# MAX_LIVE_RUNS_PER_SESSION=2
+# MAX_LIVE_RUNS_TOTAL=5
 ```
 
 | Variable | Required | Default | Notes |
 | --- | --- | --- | --- |
 | `ADZUNA_APP_ID` | Yes (live runs) | — | Stored as `SecretStr`; masked in logs/errors |
 | `ADZUNA_APP_KEY` | Yes (live runs) | — | Stored as `SecretStr`; masked in logs/errors |
-| `GEMINI_API_KEY` | Yes (live runs) | — | Stored as `SecretStr`; masked in logs/errors |
+| `ADZUNA_ENABLE_RETRIES` | No | `false` | Explicit opt-in for automatic Adzuna HTTP retries across all environments (including `production`) |
+| `ADZUNA_MAX_RETRIES` | No | `None` | Maximum retry attempts (`0–5`) honored only when `ADZUNA_ENABLE_RETRIES=true` |
+| `GEMINI_API_KEY` | Yes (live runs) | — | Stored as `SecretStr`; masked in logs/errors and by `SecretRedactingFilter` |
 | `GEMINI_MODEL` | No | `gemini-3.5-flash-lite` | Verified working model for structured output and tool calling |
-| `APP_ENV` | No | `development` | When `development`, automatic HTTP retries in `AdzunaClient` default to disabled to protect API quota |
+| `APP_ENV` | No | `development` | Enables fail-closed `APP_ACCESS_CODE` gate and default live-run caps when set to `production` |
 | `LOG_LEVEL` | No | `INFO` | Validated against `CRITICAL`, `ERROR`, `WARNING`, `INFO`, `DEBUG`, `NOTSET` |
+| `LIVE_API_ENABLED` | No | `true` locally (`false` in `render.yaml`) | Safe dormant default (`false`) on Render; toggle to `true` temporarily in Render Dashboard for supervised testing, then return to `false` |
+| `APP_ACCESS_CODE` | Yes (`production`) | `None` | Shared sidebar passcode (`SecretStr`); fail-closed in `production` unless `ALLOW_UNAUTHENTICATED_PUBLIC_RUNS=true` |
+| `ALLOW_UNAUTHENTICATED_PUBLIC_RUNS` | No | `false` | Must remain `false` for gated public hosting |
+| `MAX_LIVE_RUNS_PER_SESSION` | No | `2` (`production`), `None` otherwise | **Session-local** cap (`ui_session_live_runs`); resets on browser reload or new tab |
+| `MAX_LIVE_RUNS_TOTAL` | No | `5` (`production`; `1` in `render.yaml`), `None` otherwise | **Ephemeral process-local** cap (`_PROCESS_LIVE_RUNS`); resets on restart, redeploy, or Render spin-down (NOT persistent or global) |
+
+For Render Free (`singapore`) + Cloudflare DNS deployment instructions (`render.yaml`, `.python-version`, `.streamlit/config.toml`, and `marketscout.vaibhv19.dev`), see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
 ---
 
@@ -496,7 +514,7 @@ Targeted offline test suites:
 .\.venv\Scripts\python.exe -m pytest tests\ui -q
 ```
 
-Verified full-suite result on `develop`: **`517 passed in 20.04s`**.
+Verified full-suite result on `develop`: **`522 passed in 36.37s`** (`0` failures, `0` skipped).
 
 Safe dry-run diagnostic probe commands (no live API calls unless `--live` is explicitly passed):
 
@@ -515,16 +533,22 @@ Safe dry-run diagnostic probe commands (no live API calls unless `--live` is exp
   - [`graph.py`](src/talent_scout/graph.py) rejects secret/credential keys (`api_key`, `app_id`, `app_key`, `secret`, `password`, `token`, etc.) inside `RunnableConfig.configurable` so secrets are never checkpointed.
   - [`redaction.py`](src/talent_scout/utils/redaction.py) and `llm.py` scrub configured secrets, URL query credentials (`app_id=`, `app_key=`, `api_key=`, `key=`), headers, and bare Google API key patterns from logs, warnings, and exceptions.
 - **Adzuna API Quota Protection:**
-  - Single-page D-04 retrieval cap (`page == 1`, `results_per_page <= 50`), `MAX_BROADENING_RETRIES = 2`, automatic retries disabled by default in `APP_ENV=development`, and the optional pre-fetch `search_approval` gate (`Review search plan before fetching`) protect against unintended API calls and quota exhaustion.
+  - Single-page D-04 retrieval cap (`page == 1`, `results_per_page <= 50`), `MAX_BROADENING_RETRIES = 2`, automatic Adzuna HTTP retries disabled across all environments (including `APP_ENV=production`) unless `ADZUNA_ENABLE_RETRIES=true`, and the pre-fetch `search_approval` gate (`Review search plan before fetching`) protect against unintended API calls.
+  - Hosted defaults in [`render.yaml`](render.yaml) set `LIVE_API_ENABLED=false` (dormant safe mode until temporarily enabled in the Render Dashboard for supervised testing and returned to `false` afterward), fail-closed `APP_ACCESS_CODE` verification, session-local caps (`ui_session_live_runs`, reset on reload/new tab), and an ephemeral process-local cap (`_PROCESS_LIVE_RUNS`, `MAX_LIVE_RUNS_TOTAL=1` in `render.yaml`, reset on restart/redeploy/spin-down).
   - Controlled probe scripts ([`scripts/probe_adzuna.py`](scripts/probe_adzuna.py) and [`scripts/probe_gemini.py`](scripts/probe_gemini.py)) default to dry-run mode and require `--live` for uncached requests.
 
 ---
 
 ## 22. Technical & Data Limitations
 
-- **In-Memory State & Store:** Both `MemorySaver` checkpoints and `InMemoryStore` preferences reside in process RAM. Restarting the Python/Streamlit process clears active paused threads and stored currency defaults (the UI handles expired sessions gracefully with a reset notice).
+- **In-Memory State, Store, & Run Counters:** `MemorySaver` checkpoints, `InMemoryStore` preferences, and `_PROCESS_LIVE_RUNS` (`MAX_LIVE_RUNS_TOTAL`) all live in process RAM. Restarting the Python/Streamlit process, redeploying, or a Render Free `15`-minute idle spin-down resets paused threads, stored currency defaults, and `_PROCESS_LIVE_RUNS` (the UI handles expired sessions with a reset notice); `ui_session_live_runs` is session-local and resets on browser reload or a new tab. Neither counter provides persistent global quota protection across restarts.
+- **Render Free Memory Margin:** Measured locally on Windows without live calls, headless Streamlit starts at `67.57 MB` WorkingSet (`/_stcore/health`), full module import reaches `246.00 MB` WorkingSet, and `17` offline UI workflow tests peak at `283.39 MB` WorkingSet (`797.85 MB` Windows `PrivateUsage` commit due mainly to `numpy` virtual buffer reservation). Actual Linux cgroup memory under Render Free's `512 MB` limit must be confirmed in Render Metrics after initial deployment.
 - **Truncated Adzuna Descriptions:** Observed Adzuna snippets cap around 500 characters (`94%–100%` truncated in initial probes), which limits skill recall and triggers deterministic confidence caps (`>= 90% -> LOW`, `70%–89.9% -> <= MEDIUM`).
 - **Predicted Compensation Prevalence:** Some markets return mostly `salary_is_predicted` estimates (e.g., `92%` in the cached Austin probe). Because predicted estimates are excluded from primary benchmarks, disclosed salary bands may report `"Insufficient disclosed salary data"`.
 - **No Currency FX Conversion:** Mixed-currency postings are isolated rather than converted via exchange rates.
 - **Supported Markets:** Pre-call country resolution supports only the 19 `SUPPORTED_ADZUNA_COUNTRY_CODES` markets (`at`, `au`, `be`, `br`, `ca`, `ch`, `de`, `es`, `fr`, `gb`, `in`, `it`, `mx`, `nl`, `nz`, `pl`, `sg`, `us`, `za`).
 - **Adzuna Development Quota:** Live Adzuna developer tiers carry strict call limits; live testing should be deliberate and keep `Review search plan before fetching` enabled.
+
+---
+
+For full Render + Cloudflare DNS setup instructions, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).

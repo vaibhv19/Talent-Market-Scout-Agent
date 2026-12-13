@@ -470,7 +470,7 @@ Every official task ID from **`1` through `86`** is represented **exactly once**
 | **Task 79** | 2–3 minute walkthrough | Phase 12 | Mandatory (`P0`) | **PENDING** | Tasks 74–78 | Rehearsed 2–3 min intake -> HITL -> tool -> brief walkthrough. |
 | **Task 80** | Optional running demo video | Phase 12 | **Optional** | **PENDING** | Task 79 | Optional screen-recorded demo walkthrough video. |
 | **Task 81** | Scan for secrets and prepare PDF | Phase 13 | Mandatory (`P0`) | **PENDING** | Phase 12 | Zero-secret repo scan + write-up/brief PDF bundle prepared. |
-| **Task 82** | Fresh-clone verification | Phase 13 | Mandatory (`P0`) | **PENDING** | Task 81 | Fresh-directory `git clone` + `pip install` + offline `pytest` pass. |
+| **Task 82** | Fresh-clone verification | Phase 13 | Mandatory (`P0`) | **COMPLETE** | Task 81 | Fresh-directory `git clone` + `pip install` + offline `pytest` pass. |
 | **Task 83** | Public repository and submission links | Phase 13 | Mandatory (`P0`) | **PENDING** | Tasks 71, 82 | Verified public GitHub link (`main`/`develop`) + optional deployed URL. |
 | **Task 84** | Rehearse an unseen live run | Phase 13 | Mandatory (`P0`) | **PENDING** | Tasks 82–83 + **User Approval** | Offline runbook/mock prep (`0` calls) separate from user-approved live Adzuna/Gemini rehearsal. |
 | **Task 85** | Be able to explain every file and component | Phase 13 | Mandatory (`P0`) | **PENDING** | Task 84 | Complete architectural/code review readiness (`M3` final merge). |

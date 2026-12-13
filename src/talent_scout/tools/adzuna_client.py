@@ -758,10 +758,13 @@ class AdzunaClient:
                 raise AdzunaRequestValidationError(f"Invalid max_retries: {exc}") from None
         if enable_retries is True:
             return DEFAULT_ADZUNA_RETRY_POLICY
-        # Automatic retries remain disabled in development by default to protect Adzuna quota.
-        if settings.app_env.strip().lower() == "development":
-            return NO_RETRY_POLICY
-        return DEFAULT_ADZUNA_RETRY_POLICY
+        if settings.adzuna_enable_retries:
+            if settings.adzuna_max_retries is not None:
+                return RetryPolicy(max_retries=settings.adzuna_max_retries)
+            return DEFAULT_ADZUNA_RETRY_POLICY
+        # Automatic retries remain disabled across all environments (including production)
+        # unless explicitly enabled via ADZUNA_ENABLE_RETRIES=true or constructor args.
+        return NO_RETRY_POLICY
 
     @property
     def timeout_seconds(self) -> float:
