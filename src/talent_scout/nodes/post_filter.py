@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from talent_scout.schemas.state import AgentState, RunNoteEvent
 from talent_scout.services.dedup import deduplicate_postings, flatten_retrieval_batches
 from talent_scout.services.filtering import filter_state_postings
+from talent_scout.services.sufficiency import assess_postings_sufficiency
 
 
 def _utc_now_iso() -> str:
@@ -22,7 +23,7 @@ def _utc_now_iso() -> str:
 
 
 def post_filter_node(state: AgentState) -> dict[str, object]:
-    """Flatten retrieved batches, deduplicate, filter irrelevant postings, and set funnel counts."""
+    """Flatten retrieved batches, deduplicate, filter irrelevant postings, and evaluate sufficiency."""
     raw_batches = state.get("raw_retrieval_batches") or {}
     api_requests_made = state.get("api_requests_made", 0)
     retry_count = state.get("retry_count", 0)
@@ -52,7 +53,12 @@ def post_filter_node(state: AgentState) -> dict[str, object]:
     filter_result = filter_state_postings(dedup_result.deduped_postings, state)
 
     filtered_count = len(filter_result.filtered_postings)
-    is_sufficient = filtered_count >= 10
+    assessment = assess_postings_sufficiency(
+        filtered_count=filtered_count,
+        retry_count=retry_count,
+        api_total_count=state.get("api_total_count"),
+        can_broaden=not bool(state.get("degraded_mode", False)),
+    )
     now = _utc_now_iso()
 
     reason_summary = (
@@ -64,14 +70,14 @@ def post_filter_node(state: AgentState) -> dict[str, object]:
         f"Funnel at retry={retry_count}: raw={len(dedup_result.raw_postings)}, "
         f"duplicates_removed={dedup_result.duplicates_removed_count}, "
         f"irrelevant_removed={filter_result.irrelevant_removed_count} ({reason_summary}), "
-        f"filtered={filtered_count}."
+        f"filtered={filtered_count}, action={assessment.next_action}."
     )
     funnel_event: RunNoteEvent = {
         "event_id": f"post_filter_r{retry_count}",
         "stage": "post_filter",
         "message": funnel_msg,
         "timestamp": now,
-        "level": "info",
+        "level": "warning" if assessment.degraded_mode else "info",
     }
 
     updates = {
@@ -81,18 +87,16 @@ def post_filter_node(state: AgentState) -> dict[str, object]:
         "filtered_postings": filter_result.filtered_postings,
         "duplicates_removed_count": dedup_result.duplicates_removed_count,
         "irrelevant_removed_count": filter_result.irrelevant_removed_count,
-        "is_sufficient_postings": is_sufficient,
+        "is_sufficient_postings": assessment.is_sufficient,
+        "insufficiency_reason": assessment.insufficiency_reason,
+        "degraded_mode": assessment.degraded_mode,
         "batch_mode_required": filtered_count > 200,
     }
 
-    if is_sufficient:
-        updates["analysis_mode"] = "normal"
-        updates["degraded_mode"] = False
-    elif retry_count >= 2:
-        updates["degraded_mode"] = True
-        updates["analysis_mode"] = "degraded_sparse" if filtered_count > 0 else "degraded_zero"
+    if assessment.analysis_mode is not None:
+        updates["analysis_mode"] = assessment.analysis_mode
 
-    # Record RunNote only when retrieval data was actually fetched or items were filtered,
+    # Record RunNote only when retrieval data was actually fetched,
     # keeping zero-fetch offline stub runs free of extra baseline notes.
     if raw_batches or api_requests_made > 0:
         updates["run_notes"] = [funnel_event]

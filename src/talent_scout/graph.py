@@ -28,6 +28,7 @@ from talent_scout.nodes.post_filter import post_filter_node
 from talent_scout.nodes.request_intake import request_intake_node
 from talent_scout.nodes.search_planner import search_planner_node
 from talent_scout.schemas.state import AgentState
+from talent_scout.services.sufficiency import MAX_BROADENING_RETRIES
 
 WORKFLOW_NODE_NAMES: tuple[str, ...] = (
     "request_intake",
@@ -204,13 +205,32 @@ def route_after_job_fetcher(state: AgentState) -> Literal["__end__", "post_filte
 
 def route_after_post_filter(
     state: AgentState,
-) -> Literal["skill_extractor", "search_broadener", "brief_generator"]:
-    """Route sufficient or max-retried results through normal, sparse, or zero-posting paths."""
+) -> Literal["__end__", "skill_extractor", "search_broadener", "brief_generator"]:
+    """Route sufficient, broadening-eligible, or max-retried degraded paths cleanly."""
+    if not isinstance(state, Mapping):
+        raise TypeError(f"AgentState must be a mapping, got {type(state).__name__}.")
+
+    if state.get("is_fatal_error") is True:
+        return END
+
+    if "is_sufficient_postings" not in state or not isinstance(state["is_sufficient_postings"], bool):
+        raise ValueError("Missing or invalid boolean 'is_sufficient_postings' in AgentState.")
+
+    retry_count = state.get("retry_count", 0)
+    if isinstance(retry_count, bool) or not isinstance(retry_count, int) or retry_count < 0:
+        raise ValueError(f"Invalid 'retry_count' in AgentState: {retry_count!r}.")
+
+    filtered = state.get("filtered_postings", ())
+    if not isinstance(filtered, Sequence) or isinstance(filtered, (str, bytes)):
+        raise TypeError("Invalid 'filtered_postings' in AgentState: expected sequence.")
+
     if state["is_sufficient_postings"]:
         return "skill_extractor"
-    if state["retry_count"] < 2:
+
+    if not state.get("degraded_mode", False) and retry_count < MAX_BROADENING_RETRIES:
         return "search_broadener"
-    if len(state["filtered_postings"]) > 0:
+
+    if len(filtered) > 0:
         return "skill_extractor"
     return "brief_generator"
 
@@ -300,6 +320,7 @@ def build_graph(
         "post_filter",
         route_after_post_filter,
         {
+            END: END,
             "skill_extractor": "skill_extractor",
             "search_broadener": "search_broadener",
             "brief_generator": "brief_generator",
