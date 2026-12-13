@@ -9,12 +9,20 @@ from __future__ import annotations
 from collections.abc import Mapping
 import hashlib
 import json
+import logging
+import threading
 from typing import Any
 import uuid
 
 import streamlit as st
 
-from talent_scout.config.settings import ConfigError, load_settings
+from talent_scout.config.settings import (
+    ConfigError,
+    PublicGuardSettings,
+    configure_logging,
+    load_public_guard_settings,
+    load_settings,
+)
 from talent_scout.services.llm import (
     LLMConfigurationError,
     create_bound_adzuna_model,
@@ -48,6 +56,141 @@ _WIDGET_DEFAULTS: dict[str, object] = {
 }
 
 
+_LOGGER = logging.getLogger("talent_scout.ui.app")
+
+_PROCESS_GUARD_LOCK = threading.Lock()
+_PROCESS_LIVE_RUNS = 0
+
+
+def reset_process_live_run_counter() -> None:
+    """Reset the ephemeral process-local live-run counter (for isolated offline tests)."""
+    global _PROCESS_LIVE_RUNS
+    with _PROCESS_GUARD_LOCK:
+        _PROCESS_LIVE_RUNS = 0
+
+
+def get_process_live_runs() -> int:
+    """Return the current process-local live-run count (resets on restart/spin-down)."""
+    with _PROCESS_GUARD_LOCK:
+        return _PROCESS_LIVE_RUNS
+
+
+def _try_reserve_live_run_slot(
+    guard: PublicGuardSettings,
+    *,
+    session_runs: int,
+    access_granted: bool,
+    access_candidate: str | None,
+) -> tuple[bool, bool, str | None]:
+    """Evaluate deployment guards and reserve an ephemeral process-local slot atomically."""
+    global _PROCESS_LIVE_RUNS
+    if not guard.live_api_enabled:
+        return False, False, "Live API execution is currently disabled (LIVE_API_ENABLED=false)."
+    if guard.is_production_unprotected():
+        return (
+            False,
+            False,
+            "Public deployment safeguard: configure APP_ACCESS_CODE before executing live runs in production.",
+        )
+    if guard.requires_access_code() and not access_granted and not guard.verify_access_code(access_candidate):
+        return False, False, "Access passcode required. Enter the valid Access Passcode in the sidebar."
+    if guard.max_live_runs_per_session is not None and session_runs >= guard.max_live_runs_per_session:
+        return (
+            False,
+            False,
+            f"Session live-run limit ({guard.max_live_runs_per_session}) reached for this browser session "
+            "(resets on reload or new tab).",
+        )
+
+    with _PROCESS_GUARD_LOCK:
+        if guard.max_live_runs_total is not None and _PROCESS_LIVE_RUNS >= guard.max_live_runs_total:
+            return (
+                False,
+                False,
+                f"Instance live-run limit ({guard.max_live_runs_total}) reached for this server process "
+                "(ephemeral; resets on restart, redeploy, or spin-down).",
+            )
+        if guard.max_live_runs_total is not None:
+            _PROCESS_LIVE_RUNS += 1
+            return True, True, None
+        return True, False, None
+
+
+def _release_process_live_run_slot() -> None:
+    """Release an unused process-local slot after clean HITL pause, cancel, or pre-API failure."""
+    global _PROCESS_LIVE_RUNS
+    with _PROCESS_GUARD_LOCK:
+        if _PROCESS_LIVE_RUNS > 0:
+            _PROCESS_LIVE_RUNS -= 1
+
+
+def _finalize_live_run_reservation(*, keep_reserved_slot: bool, reserved_slot: bool) -> None:
+    """Commit session/process run accounting or release unused process-local reservations."""
+    if keep_reserved_slot:
+        st.session_state["ui_session_live_runs"] = (
+            int(st.session_state.get("ui_session_live_runs") or 0) + 1
+        )
+    elif reserved_slot:
+        _release_process_live_run_slot()
+    st.session_state["ui_is_submitting"] = False
+
+
+def _sync_access_granted_state(guard: PublicGuardSettings) -> bool:
+    if not guard.requires_access_code():
+        return True
+    if st.session_state.get("ui_access_granted"):
+        return True
+    candidate = st.session_state.get("ui_access_code_input")
+    if guard.verify_access_code(candidate if isinstance(candidate, str) else None):
+        st.session_state["ui_access_granted"] = True
+        return True
+    return False
+
+
+def _load_active_guard() -> PublicGuardSettings:
+    try:
+        return load_public_guard_settings()
+    except ConfigError as exc:
+        _LOGGER.warning("Invalid public guard configuration (%s); failing closed.", redact_exception(exc))
+        return PublicGuardSettings(app_env="production", live_api_enabled=False)
+
+
+def _build_sidebar_guard_status(guard: PublicGuardSettings) -> dict[str, Any] | None:
+    access_granted = _sync_access_granted_state(guard)
+    show_guard = (
+        not guard.live_api_enabled
+        or guard.is_production_unprotected()
+        or guard.requires_access_code()
+        or guard.max_live_runs_per_session is not None
+        or guard.max_live_runs_total is not None
+    )
+    if not show_guard:
+        return None
+    return {
+        "requires_access_code": guard.requires_access_code(),
+        "access_granted": access_granted,
+        "live_api_enabled": guard.live_api_enabled,
+        "production_unprotected": guard.is_production_unprotected(),
+        "max_live_runs_per_session": guard.max_live_runs_per_session,
+        "max_live_runs_total": guard.max_live_runs_total,
+        "session_live_runs": int(st.session_state.get("ui_session_live_runs") or 0),
+        "process_live_runs": get_process_live_runs(),
+    }
+
+
+def _did_result_consume_live_quota(result: BriefExecutionResult) -> bool:
+    if result.interrupted:
+        return False
+    state = dict(result.state or {})
+    if state.get("run_status") == "cancelled":
+        return False
+    if int(state.get("api_requests_made") or 0) > 0:
+        return True
+    if state.get("current_stage") == "intake" and state.get("is_fatal_error"):
+        return False
+    return True
+
+
 def build_default_runner() -> TalentMarketScoutRunner:
     """Build a live ``TalentMarketScoutRunner`` from validated ``Settings`` and ``InMemoryStore``.
 
@@ -55,6 +198,13 @@ def build_default_runner() -> TalentMarketScoutRunner:
     first valid execution and retained in ``st.session_state`` across reruns.
     """
     settings = load_settings()
+    configure_logging(settings)
+    _LOGGER.info(
+        "Initializing TalentMarketScoutRunner (app_env=%s, model=%s, adzuna_enable_retries=%s).",
+        settings.app_env,
+        settings.gemini_model,
+        settings.adzuna_enable_retries,
+    )
     bound_model, adzuna_tool = create_bound_adzuna_model(settings)
     skill_extractor_llm = create_gemini_chat_model(settings)
     brief_generator_llm = create_gemini_chat_model(settings)
@@ -84,6 +234,8 @@ def _init_session_state() -> None:
         "ui_session_notice": None,
         "ui_confirm_reset": False,
         "ui_plan_approval_enabled": True,
+        "ui_session_live_runs": 0,
+        "ui_access_granted": False,
     }
     for key, val in defaults.items():
         if key not in st.session_state:
@@ -248,6 +400,7 @@ def _record_failure(exc: BaseException, *, is_config: bool = False) -> None:
 
     st.session_state["ui_run_status"] = "failed"
     st.session_state["ui_error_message"] = msg
+    _LOGGER.error("Workflow failure: %s", msg)
     prev_result = st.session_state.get("ui_last_result")
     api_reqs = int(prev_result.get("api_requests_made", 0)) if isinstance(prev_result, Mapping) else 0
     st.session_state["ui_last_result"] = {
@@ -285,9 +438,24 @@ def _handle_intake_submit(
     ):
         return
 
+    guard = _load_active_guard()
+    access_granted = _sync_access_granted_state(guard)
+    candidate_code = st.session_state.get("ui_access_code_input")
+    allowed, reserved_slot, block_reason = _try_reserve_live_run_slot(
+        guard,
+        session_runs=int(st.session_state.get("ui_session_live_runs") or 0),
+        access_granted=access_granted,
+        access_candidate=candidate_code if isinstance(candidate_code, str) else None,
+    )
+    if not allowed:
+        _LOGGER.warning("Blocked intake execution on thread %s: %s", thread_id[:8], block_reason)
+        st.session_state["ui_session_notice"] = block_reason
+        return
+
     st.session_state["ui_is_submitting"] = True
     st.session_state["ui_submitted_thread_id"] = thread_id
     st.session_state["ui_session_notice"] = None
+    keep_reserved_slot = False
 
     try:
         active_runner = _resolve_runner(injected_runner, create_if_missing=True)
@@ -305,15 +473,23 @@ def _handle_intake_submit(
                     getattr(active_runner, "user_id", None)
                     or str(st.session_state["ui_user_id"])
                 )
+            # Once start_run() is entered, execution can reach external API calls; keep the
+            # process slot reserved if an unexpected exception occurs mid-flight.
+            keep_reserved_slot = True
             result = active_runner.start_run(**start_kwargs)
+            keep_reserved_slot = _did_result_consume_live_quota(result)
             _apply_execution_result(result)
             _update_status_box_after_run(status_box, interrupted=result.interrupted)
     except (ConfigError, LLMConfigurationError) as exc:
+        keep_reserved_slot = False
         _record_failure(exc, is_config=True)
     except Exception as exc:
         _record_failure(exc, is_config=False)
     finally:
-        st.session_state["ui_is_submitting"] = False
+        _finalize_live_run_reservation(
+            keep_reserved_slot=keep_reserved_slot,
+            reserved_slot=reserved_slot,
+        )
 
 
 def _handle_interrupt_resume(
@@ -383,8 +559,31 @@ def _handle_interrupt_resume(
             )
         return
 
+    is_cancel_decision = (
+        expected_node == "search_approval"
+        and isinstance(resume_payload, Mapping)
+        and resume_payload.get("approved") is False
+    )
+    reserved_slot = False
+    if not is_cancel_decision:
+        guard = _load_active_guard()
+        access_granted = _sync_access_granted_state(guard)
+        candidate_code = st.session_state.get("ui_access_code_input")
+        allowed, reserved_slot, block_reason = _try_reserve_live_run_slot(
+            guard,
+            session_runs=int(st.session_state.get("ui_session_live_runs") or 0),
+            access_granted=access_granted,
+            access_candidate=candidate_code if isinstance(candidate_code, str) else None,
+        )
+        if not allowed:
+            _LOGGER.warning("Blocked resume execution on thread %s: %s", thread_id[:8], block_reason)
+            st.session_state["ui_session_notice"] = block_reason
+            return
+
     st.session_state["ui_is_submitting"] = True
     st.session_state["ui_resumed_interrupt_id"] = active_interrupt_id
+    st.session_state["ui_session_notice"] = None
+    keep_reserved_slot = False
 
     try:
         with st.status(status_title, expanded=True) as status_box:
@@ -398,15 +597,23 @@ def _handle_interrupt_resume(
                     getattr(active_runner, "user_id", None)
                     or str(st.session_state["ui_user_id"])
                 )
+            # Non-cancel resumes may execute Adzuna/Gemini calls; retain the reserved slot if an
+            # unexpected exception aborts execution mid-run.
+            keep_reserved_slot = not is_cancel_decision
             result = active_runner.resume_run(**resume_kwargs)
+            keep_reserved_slot = False if is_cancel_decision else _did_result_consume_live_quota(result)
             _apply_execution_result(result)
             _update_status_box_after_run(status_box, interrupted=result.interrupted)
     except (ConfigError, LLMConfigurationError) as exc:
+        keep_reserved_slot = False
         _record_failure(exc, is_config=True)
     except Exception as exc:
         _record_failure(exc, is_config=False)
     finally:
-        st.session_state["ui_is_submitting"] = False
+        _finalize_live_run_reservation(
+            keep_reserved_slot=keep_reserved_slot,
+            reserved_slot=reserved_slot,
+        )
 
 
 def _handle_clarification_resume(
@@ -474,10 +681,12 @@ def render_app(runner: TalentMarketScoutRunner | None = None) -> None:
     thread_id = str(st.session_state["ui_thread_id"])
     last_result = st.session_state.get("ui_last_result")
 
+    guard = _load_active_guard()
     sidebar_action, plan_review_enabled = render_sidebar(
         run_status=run_status,
         confirm_reset=bool(st.session_state.get("ui_confirm_reset")),
         plan_approval_enabled=bool(st.session_state.get("ui_plan_approval_enabled", True)),
+        guard_status=_build_sidebar_guard_status(guard),
     )
     st.session_state["ui_plan_approval_enabled"] = plan_review_enabled
     if sidebar_action == "ask_confirm":
@@ -577,7 +786,8 @@ def render_app(runner: TalentMarketScoutRunner | None = None) -> None:
 
 
 def main() -> None:
-    """Configure page metadata and render the Streamlit workspace."""
+    """Configure logging, page metadata, and render the Streamlit workspace."""
+    configure_logging()
     st.set_page_config(
         page_title="Talent Market Scout",
         layout="wide",

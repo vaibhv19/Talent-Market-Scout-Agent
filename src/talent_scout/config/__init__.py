@@ -17,18 +17,23 @@ from talent_scout.config.currencies import (
     is_verified_iso_currency,
 )
 from talent_scout.config.settings import (
+    DEFAULT_ADZUNA_ENABLE_RETRIES,
     DEFAULT_APP_ENV,
     DEFAULT_GEMINI_MODEL,
     DEFAULT_LOG_LEVEL,
     REQUIRED_ENV_VARS,
     ConfigError,
+    PublicGuardSettings,
     Settings,
+    configure_logging,
+    load_public_guard_settings,
     load_settings,
 )
 
 __all__ = [
     "COUNTRY_DEFAULT_CURRENCY",
     "ConfigError",
+    "DEFAULT_ADZUNA_ENABLE_RETRIES",
     "DEFAULT_APP_ENV",
     "DEFAULT_GEMINI_MODEL",
     "DEFAULT_LOG_LEVEL",
@@ -42,10 +47,13 @@ __all__ = [
     "ISO_4217_SOURCE_URL",
     "ISO_4217_SPECIAL_CODES",
     "ISO_4217_SUPRANATIONAL_AND_UNIT_CODES",
+    "PublicGuardSettings",
     "REQUIRED_ENV_VARS",
     "Settings",
     "VERIFIED_ISO_CURRENCY_CODES",
     "classify_iso_currency",
+    "configure_logging",
     "is_verified_iso_currency",
+    "load_public_guard_settings",
     "load_settings",
 ]

@@ -198,6 +198,7 @@ def render_sidebar(
     run_status: str,
     confirm_reset: bool,
     plan_approval_enabled: bool = True,
+    guard_status: Mapping[str, Any] | None = None,
 ) -> tuple[Literal["none", "reset", "ask_confirm", "cancel_confirm"], bool]:
     """Render the simplified utility sidebar per Task 24 & Task 68."""
     action: Literal["none", "reset", "ask_confirm", "cancel_confirm"] = "none"
@@ -236,6 +237,43 @@ def render_sidebar(
             disabled=toggle_disabled,
             help="Pause after search planning so you can inspect, edit, approve, or cancel before calling Adzuna.",
         )
+
+        if guard_status is not None:
+            requires_code = bool(guard_status.get("requires_access_code"))
+            access_granted = bool(guard_status.get("access_granted"))
+            live_enabled = bool(guard_status.get("live_api_enabled", True))
+            prod_unprotected = bool(guard_status.get("production_unprotected"))
+            max_session = guard_status.get("max_live_runs_per_session")
+            max_total = guard_status.get("max_live_runs_total")
+            session_runs = int(guard_status.get("session_live_runs") or 0)
+            total_runs = int(guard_status.get("process_live_runs") or 0)
+
+            if not live_enabled:
+                st.divider()
+                st.warning("Live API runs are currently paused (LIVE_API_ENABLED=false).")
+            elif prod_unprotected:
+                st.divider()
+                st.warning("Production safeguard active: set APP_ACCESS_CODE to enable live runs.")
+            elif requires_code:
+                st.divider()
+                st.text_input(
+                    "Access Passcode",
+                    type="password",
+                    key="ui_access_code_input",
+                    help="Required before running live searches on public deployments.",
+                )
+                if access_granted:
+                    st.caption("Access verified")
+                else:
+                    st.caption("Locked — enter passcode to run searches")
+
+            cap_parts: list[str] = []
+            if max_session is not None:
+                cap_parts.append(f"{session_runs}/{max_session} session (resets on reload)")
+            if max_total is not None:
+                cap_parts.append(f"{total_runs}/{max_total} process (resets on restart)")
+            if cap_parts:
+                st.caption("Run caps (ephemeral): " + " | ".join(cap_parts))
 
         st.divider()
         st.caption("Job data via Adzuna")

@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: talent-market-scout
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: pip install --no-cache-dir -r requirements.txt
+    startCommand: python -m streamlit run app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true --browser.gatherUsageStats false
+    healthCheckPath: /_stcore/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: INFO
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: ADZUNA_ENABLE_RETRIES
+        value: "false"
+      - key: LIVE_API_ENABLED
+        value: "false"
+      - key: MAX_LIVE_RUNS_PER_SESSION
+        value: "2"
+      - key: MAX_LIVE_RUNS_TOTAL
+        value: "1"
+      - key: ADZUNA_APP_ID
+        sync: false
+      - key: ADZUNA_APP_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: APP_ACCESS_CODE
+        sync: false

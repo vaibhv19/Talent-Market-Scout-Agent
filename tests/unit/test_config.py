@@ -292,3 +292,123 @@ def test_country_default_currency_config_allowlist_and_reexports() -> None:
     assert set(currencies_map.keys()) == set(SUPPORTED_ADZUNA_COUNTRY_CODES)
     assert all(code in ISO_4217_CIRCULATING_CODES for code in currencies_map.values())
 
+
+def test_task71_explicit_retry_settings_public_guards_and_logging(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import io
+
+    from talent_scout.config import configure_logging, load_public_guard_settings
+
+    _set_valid_dummy_env(monkeypatch)
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("ADZUNA_ENABLE_RETRIES", raising=False)
+    monkeypatch.delenv("ADZUNA_MAX_RETRIES", raising=False)
+    monkeypatch.delenv("APP_ACCESS_CODE", raising=False)
+    monkeypatch.delenv("ALLOW_UNAUTHENTICATED_PUBLIC_RUNS", raising=False)
+    monkeypatch.delenv("LIVE_API_ENABLED", raising=False)
+    monkeypatch.delenv("MAX_LIVE_RUNS_PER_SESSION", raising=False)
+    monkeypatch.delenv("MAX_LIVE_RUNS_TOTAL", raising=False)
+
+    prod_settings = load_settings(env_file=None)
+    assert prod_settings.app_env == "production"
+    assert prod_settings.adzuna_enable_retries is False
+    assert prod_settings.adzuna_max_retries is None
+    assert prod_settings.app_access_code is None
+
+    guard_default = load_public_guard_settings(env_file=None)
+    assert guard_default.is_production() is True
+    assert guard_default.is_production_unprotected() is True
+    assert guard_default.max_live_runs_per_session == 2
+    assert guard_default.max_live_runs_total == 5
+
+    # Verify render.yaml, .python-version, and .streamlit/config.toml stay safe-by-default.
+    import tomllib
+    import yaml
+
+    repo_root = Path(__file__).resolve().parents[2]
+    assert (repo_root / ".python-version").read_text(encoding="utf-8").strip() == "3.14"
+
+    render_cfg = yaml.safe_load((repo_root / "render.yaml").read_text(encoding="utf-8"))
+    service = render_cfg["services"][0]
+    assert service["plan"] == "free"
+    assert service["region"] == "singapore"
+    assert service["branch"] == "main"
+    assert service["healthCheckPath"] == "/_stcore/health"
+    render_env = {entry["key"]: entry for entry in service["envVars"]}
+    assert render_env["APP_ENV"]["value"] == "production"
+    assert render_env["ADZUNA_ENABLE_RETRIES"]["value"] == "false"
+    assert render_env["LIVE_API_ENABLED"]["value"] == "false"
+    assert render_env["MAX_LIVE_RUNS_PER_SESSION"]["value"] == "2"
+    assert render_env["MAX_LIVE_RUNS_TOTAL"]["value"] == "1"
+    for secret_key in ("ADZUNA_APP_ID", "ADZUNA_APP_KEY", "GEMINI_API_KEY", "APP_ACCESS_CODE"):
+        assert render_env[secret_key].get("sync") is False
+
+    render_environ = {
+        k: v["value"] for k, v in render_env.items() if "value" in v
+    }
+    render_guard = load_public_guard_settings(environ=render_environ, load_dotenv_file=False)
+    assert render_guard.live_api_enabled is False
+    assert render_guard.is_production_unprotected() is True
+    assert render_guard.max_live_runs_total == 1
+
+    streamlit_cfg = tomllib.loads((repo_root / ".streamlit" / "config.toml").read_text(encoding="utf-8"))
+    assert streamlit_cfg["server"]["headless"] is True
+    assert streamlit_cfg["server"]["address"] == "0.0.0.0"
+    assert streamlit_cfg["browser"]["gatherUsageStats"] is False
+
+    monkeypatch.setenv("ADZUNA_ENABLE_RETRIES", "true")
+    monkeypatch.setenv("ADZUNA_MAX_RETRIES", "1")
+    monkeypatch.setenv("APP_ACCESS_CODE", "demo-pass-9876")
+    monkeypatch.setenv("LIVE_API_ENABLED", "false")
+    monkeypatch.setenv("MAX_LIVE_RUNS_PER_SESSION", "3")
+    monkeypatch.setenv("MAX_LIVE_RUNS_TOTAL", "4")
+
+    configured = load_settings(env_file=None)
+    assert configured.adzuna_enable_retries is True
+    assert configured.adzuna_max_retries == 1
+    assert configured.app_access_code is not None
+    assert "demo-pass-9876" in configured.secret_values()
+    assert "demo-pass-9876" not in str(configured.model_dump_redacted())
+
+    guard_configured = load_public_guard_settings(env_file=None)
+    assert guard_configured.live_api_enabled is False
+    assert guard_configured.is_production_unprotected() is False
+    assert guard_configured.verify_access_code("demo-pass-9876") is True
+    assert guard_configured.verify_access_code("wrong-pass") is False
+    assert guard_configured.max_live_runs_per_session == 3
+    assert guard_configured.max_live_runs_total == 4
+
+    # Invalid boolean/int settings fail cleanly with ConfigError and zero leaked secrets.
+    monkeypatch.setenv("ADZUNA_ENABLE_RETRIES", "sometimes")
+    with pytest.raises(ConfigError):
+        load_settings(env_file=None)
+    monkeypatch.setenv("ADZUNA_ENABLE_RETRIES", "false")
+    monkeypatch.setenv("ADZUNA_MAX_RETRIES", "99")
+    with pytest.raises(ConfigError):
+        load_settings(env_file=None)
+    monkeypatch.delenv("ADZUNA_MAX_RETRIES", raising=False)
+
+    # configure_logging attaches SecretRedactingFilter and scrubs configured secrets.
+    buf = io.StringIO()
+    root_logger = logging.getLogger()
+    old_handlers = list(root_logger.handlers)
+    old_filters = list(root_logger.filters)
+    try:
+        root_logger.handlers.clear()
+        root_logger.filters.clear()
+        configure_logging(configured, stream=buf)
+        logging.getLogger("talent_scout.test_logging").warning(
+            "Testing leak guard with %s and %s and bare AIzaDummyKeyValue12345678",
+            "dummy-gemini-secret-abcde",
+            "demo-pass-9876",
+        )
+        log_output = buf.getvalue()
+        assert "dummy-gemini-secret-abcde" not in log_output
+        assert "demo-pass-9876" not in log_output
+        assert "AIzaDummyKeyValue12345678" not in log_output
+        assert REDACTED_PLACEHOLDER in log_output
+    finally:
+        root_logger.handlers = old_handlers
+        root_logger.filters = old_filters
+
