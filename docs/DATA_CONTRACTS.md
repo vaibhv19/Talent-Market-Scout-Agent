@@ -60,8 +60,8 @@
 | `country_code` | `str` | Required | — | Lowercase 2-letter Adzuna country code (e.g., `"in"`, `"us"`, `"gb"`), validated against supported endpoints (`Decision pending` mapping table, `PRD` §16.6). |
 | `location_filter` | `str` | Required | — | Non-empty normalized `where` location string (e.g., `"Bangalore"`, `"Austin, TX"`). |
 | `max_days_old` | `int \| None` | Optional | `None` | Positive integer (`ge=1`) when date filtering is applied (`FR-05`); `None` if unrestricted. |
-| `target_posting_count` | `int` | Required | `50` *(Proposed)* | Positive integer (`ge=1`, `le=500` **Proposed**; exact pagination/quota cap **Decision pending** per `PRD` §16.4 & §9.4). |
-| `results_per_page` | `int` | Required | `50` | Integer `1..50` (Adzuna probe baseline used `50` per page). |
+| `target_posting_count` | `int` | Required | `50` | Positive integer (`1 <= target_posting_count <= 50` under `Decision D-04 — RESOLVED: User approved Option A`, single-page retrieval cap protecting Adzuna quota; no automatic multi-page pagination). |
+| `results_per_page` | `int` | Required | `50` | Integer `1..50` (Adzuna single-page retrieval max `1` page per attempt under `D-04`). |
 | `work_mode_filter` | `Literal["remote", "hybrid", "on-site"] \| None` | Optional | `None` | Carried from `HiringRequest` for post-retrieval relevance filtering or query terms. |
 | `seniority_filter` | `str \| None` | Optional | `None` | Carried from `HiringRequest` for title/relevance matching. |
 | `broadening_attempt` | `int` | Required | `0` | Read-only provenance snapshot (`0 <= broadening_attempt <= 2`) copied from `AgentState.retry_count`; **not** an independent counter. |
@@ -95,7 +95,7 @@
 | `salary_is_predicted` | `bool \| None` | Optional | `None` | Preserves raw Adzuna classification (`"1"` -> `True`, `"0"` -> `False`); remains `None` when missing/unrecognized so missing classification is **never** silently treated as employer-disclosed (`False`). |
 | `salary_currency` | `str \| None` | Optional | `None` | Explicitly supplied 3-letter ISO currency code from the source record; remains `None` when omitted by Adzuna (never silently filled with inferred currency). |
 | `inferred_currency` | `str \| None` | Optional | `None` | Currency inferred from Adzuna country endpoint (e.g., `"in"` -> `"INR"`, `"us"` -> `"USD"`) when `salary_currency` is `None`; kept strictly distinct from source-explicit `salary_currency` (`Decision pending` currency policy, `PRD` §16.5). |
-| `salary_period` | `Literal["annual", "monthly", "hourly", "unknown"]` | Required | `"unknown"` | Pay period from explicit source evidence or approved period-detection rules (`Decision pending`, `PRD` §16.5); defaults strictly to `"unknown"` when absent or unverified so missing period data never poses as `"annual"`. |
+| `salary_period` | `Literal["hourly", "daily", "weekly", "monthly", "annual", "unknown"]` | Required | `"unknown"` | Pay period from explicit source evidence or approved normalization rules (`Decision D-01 — RESOLVED: User approved`); supports all six values (`"annual"` canonical, not `"yearly"`) aligned with `NORMALIZATION_RULES.md` §2.3 and defaults strictly to `"unknown"` when absent or unverified so missing period data never poses as `"annual"`. |
 | `redirect_url` | `str \| None` | Optional | `None` | Validated HTTP/HTTPS URL string (`redirect_url` from Adzuna) for evidence citations. |
 | `created_at` | `datetime \| None` | Optional | `None` | Parsed UTC ISO-8601 datetime from Adzuna `created`; `None` if unparseable. |
 
@@ -151,18 +151,20 @@ All analytics models are **100% deterministic Python outputs** (`NFR-02`). LLM n
 | `disclosed_salary_count` | `int` | Required | `0` | Number of analysed postings with valid numeric salary data **and** `salary_is_predicted is False`. |
 | `predicted_salary_count` | `int` | Required | `0` | Number of analysed postings with valid numeric salary data **and** `salary_is_predicted is True`. |
 | `unknown_classification_salary_count` | `int` | Required | `0` | Number of analysed postings with valid numeric salary data where `salary_is_predicted is None`; kept isolated so unknown classifications never contaminate `disclosed_salary_count` or `predicted_salary_count`. |
-| `unknown_period_excluded_count` | `int` | Required | `0` | Number of salary-bearing postings excluded from verified period benchmarks because `salary_period == "unknown"` (when period verification is required; **Decision pending**). |
+| `unknown_period_excluded_count` | `int` | Required | `0` | Number of salary-bearing postings excluded from verified period benchmarks because `salary_period == "unknown"`. |
 | `disclosure_pct` | `float` | Required | `0.0` | `(disclosed_salary_count / total_postings_analysed) * 100.0`, or `0.0` when `total_postings_analysed == 0` (division-by-zero safe). |
 | `predicted_share_pct` | `float` | Required | `0.0` | `(predicted_salary_count / total_postings_analysed) * 100.0`, or `0.0` when `total_postings_analysed == 0` (division-by-zero safe). |
-| `median_salary` | `float \| None` | Optional | `None` | Median (`ge=0`) over verified compensation sample (`None` when `0` eligible salaries; never fabricated). |
-| `p25_salary` | `float \| None` | Optional | `None` | 25th percentile (`ge=0`, `<= median_salary` when both present); `None` if unavailable. |
-| `p75_salary` | `float \| None` | Optional | `None` | 75th percentile (`ge=0`, `>= median_salary` when both present); `None` if unavailable. |
-| `salary_basis_note` | `str` | Required | — | Explains exact sample scope (disclosed-only vs. predicted-included policy **Decision pending** per `PRD` §16.5, currency inference vs. explicit source currency, and excluded unknown-period/unknown-classification records) or `"Insufficient disclosed salary data"`. |
+| `median_salary` | `float \| None` | Optional | `None` | Median (`ge=0`) over verified closed-range (`D-05`) employer-disclosed (`D-10`) compensation sample via pure-Python linear interpolation (`D-06`); `None` when `0` eligible salaries (never fabricated). |
+| `p25_salary` | `float \| None` | Optional | `None` | 25th percentile (`ge=0`, `<= median_salary` when both present) computed over the same eligible closed-range disclosed sample via pure-Python linear interpolation (`D-06`); `None` if unavailable. |
+| `p75_salary` | `float \| None` | Optional | `None` | 75th percentile (`ge=0`, `>= median_salary` when both present) computed over the same eligible closed-range disclosed sample via pure-Python linear interpolation (`D-06`); `None` if unavailable. |
+| `salary_basis_note` | `str` | Required | — | Explains exact sample scope: closed-range verified employer-disclosed only (`D-05`, `D-10` Resolved), pure-Python linear interpolation (`D-06` Resolved), currency inference vs. explicit source currency, and counts excluded for single-bound, predicted, unknown-classification, unknown-period, or currency mismatch (or `"Insufficient disclosed salary data"`). |
 
-**Compensation Calculation & Integrity Rules:**
+**Compensation Calculation & Integrity Rules (`D-05`, `D-06`, `D-10` — RESOLVED: User approved):**
 - **Zero-posting guard:** When `total_postings_analysed == 0`, `disclosure_pct = 0.0`, `predicted_share_pct = 0.0`, and `median_salary`, `p25_salary`, and `p75_salary` remain `None` without division by zero.
-- **Unknown metadata exclusion:** Postings with `salary_is_predicted is None` never enter `disclosed_salary_count` or `predicted_salary_count`; postings with `salary_period == "unknown"` cannot enter verified normalized benchmarks unless an approved normalization rule applies (**Decision pending**).
-- **Predicted salary inclusion policy:** Whether `predicted_salary_count` records (`salary_is_predicted=True`) are excluded from primary `median_salary`/`p25_salary`/`p75_salary` calculations or reported as a separate secondary benchmark remains **Decision pending** (`PRD` §16.5).
+- **Closed salary ranges only (`D-05` Resolved):** Primary compensation statistics (`median_salary`, `p25_salary`, `p75_salary`, and IQR) require **both** `salary_min` and `salary_max` to be present and valid (`> 0`, finite, `salary_max >= salary_min`). Single-bound records (`salary_min` only or `salary_max` only) and records lacking both bounds are **retained faithfully in the posting dataset** (`PostingRecord`) for completeness/auditing, **never** have missing bounds fabricated or single bounds treated as point estimates, and are **excluded** from median/P25/P75/IQR calculations.
+- **Pure-Python linear interpolation (`D-06` Resolved):** `p25_salary`, `median_salary`, and `p75_salary` are computed deterministically using pure-Python linear interpolation (`pos = (n - 1) * (pct / 100.0)` over ascending sorted values; $n=0 \implies \text{None}$, $n=1 \implies x_1$; no NumPy or Pandas added solely for percentiles).
+- **Unknown metadata & period exclusion:** Postings with `salary_is_predicted is None` never enter `disclosed_salary_count` or `predicted_salary_count`; postings with `salary_period == "unknown"` cannot enter verified normalized benchmarks.
+- **Predicted salary exclusion policy (`D-10` Resolved):** Predicted salaries (`salary_is_predicted=True`) **must remain excluded** from primary `median_salary`, `p25_salary`, `p75_salary`, and IQR calculations and must never be combined with employer-disclosed salaries into one compensation distribution. Predicted counts/coverage (`predicted_salary_count`, `predicted_share_pct`) are retained and reported separately for auditing, with explicit labelling mandatory if predicted figures are ever surfaced separately in the future.
 
 #### 4. `NormalizedSkillFrequency` (Supporting)
 | Field | Type | Required / Optional | Default | Validation Rules |
@@ -516,8 +518,8 @@ flowchart LR
 - **Pre-existing documentation note (left unmodified):** As previously noted in `ARCHITECTURE` verification, `PRD.md` §6 tags `FR-24` (Streamlit UI) as `Recommended` while `PRD.md` §15.1 Deliverable 7 mentions "Streamlit UI" under `Mandatory`; this contract layer is UI-agnostic and unaffected. Additionally, `STATE_SCHEMA.md` §2.5 lists `raw_postings` as `list[PostingRecord]` and `normalized_skill_counts` as `list[dict[str, Any]]` (which maps directly to `[m.model_dump() for m in ...]` or `list[NormalizedSkillFrequency]` in Task 27).
 
 ### 6.2 Pending Rules Preserved (Not Invented)
-- Exact `target_posting_count` / pagination cap per query (`PRD` §16.4 & §9.4 22-call budget).
+- Single-page retrieval cap (`D-04` **RESOLVED — User approved, Option A**): default `target_posting_count=50`, maximum `1` page per attempt, no automatic pagination; additional retrieval happens only via bounded broadening. Exact chunk size for `>200`-posting batch processing (`FR-13`) remains open for Task 44.
 - Exact `max_days_old` recency default and `recent_postings_share_pct` window.
-- Exact `country_code` resolution mapping and currency/period normalization rules (`PRD` §16.5–16.6), including whether `predicted` salaries are excluded from primary percentiles or shown separately.
+- Compensation analytics rules (`D-01`, `D-05`, `D-06`, `D-10` **RESOLVED — User approved**) and country-code resolution (`search_planner` / `location_resolver.py` implemented; cross-currency FX conversion remains unsupported/forbidden without an explicit FX source).
 - Quantitative thresholds for `HIGH` / `MEDIUM` / `LOW` confidence (`PRD` §10) and Hiring Outlook calibration (`PRD` §11).
 - Exact broadening strategy sequence (`broadening_strategy` order across max 2 retries, `PRD` §16.3) and `FR-27` structured-output repair retry count.

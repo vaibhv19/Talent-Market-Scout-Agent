@@ -8,8 +8,8 @@ or Adzuna API requests occur here.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from typing import Literal, cast
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, Literal, cast
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -18,13 +18,20 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, StateSnapshot
 
+from talent_scout.nodes.analytics import analytics_node
 from talent_scout.nodes.clarification import (
     clarification_node,
     normalize_clarification_resume_payload,
 )
 from talent_scout.nodes.clarity_evaluator import clarity_evaluator_node
+from talent_scout.nodes.job_fetcher import job_fetcher_node, make_job_fetcher_node
+from talent_scout.nodes.post_filter import post_filter_node
 from talent_scout.nodes.request_intake import request_intake_node
+from talent_scout.nodes.search_broadener import search_broadener_node
+from talent_scout.nodes.search_planner import search_planner_node
+from talent_scout.nodes.skill_extractor import make_skill_extractor_node, skill_extractor_node
 from talent_scout.schemas.state import AgentState
+from talent_scout.services.sufficiency import MAX_BROADENING_RETRIES
 
 WORKFLOW_NODE_NAMES: tuple[str, ...] = (
     "request_intake",
@@ -57,13 +64,8 @@ _FORBIDDEN_CONFIG_KEYS: frozenset[str] = frozenset(
 
 
 # ---------------------------------------------------------------------------
-# Lightweight Deterministic Stub Nodes (Task 28; intake/clarity/clarify Tasks 30-33)
+# Lightweight Deterministic Stub Nodes (Task 28; Tasks 30-36 nodes wired below)
 # ---------------------------------------------------------------------------
-
-
-def search_planner_stub(state: AgentState) -> dict[str, object]:
-    """Stub for ``search_planner`` (Task 36): marks planning stage without external calls."""
-    return {"current_stage": "search_planner"}
 
 
 def search_approval_stub(state: AgentState) -> dict[str, object]:
@@ -72,47 +74,6 @@ def search_approval_stub(state: AgentState) -> dict[str, object]:
     if state["plan_approved"] is False:
         updates["run_status"] = "cancelled"
     return updates
-
-
-def job_fetcher_stub(state: AgentState) -> dict[str, object]:
-    """Stub for ``job_fetcher`` (Task 40): offline no-op preserving retrieval state."""
-    updates: dict[str, object] = {"current_stage": "job_fetcher"}
-    if state["is_fatal_error"]:
-        updates["run_status"] = "failed"
-    return updates
-
-
-def post_filter_stub(state: AgentState) -> dict[str, object]:
-    """Stub for ``post_filter`` (Tasks 41-42): computes routing/batch flags from existing state."""
-    filtered_count = len(state["filtered_postings"])
-    updates: dict[str, object] = {
-        "current_stage": "post_filter",
-        "batch_mode_required": filtered_count > 200,
-    }
-    if state["is_sufficient_postings"]:
-        updates["analysis_mode"] = state["analysis_mode"] or "normal"
-    elif state["retry_count"] >= 2:
-        updates["degraded_mode"] = True
-        updates["analysis_mode"] = "degraded_sparse" if filtered_count > 0 else "degraded_zero"
-    return updates
-
-
-def search_broadener_stub(state: AgentState) -> dict[str, object]:
-    """Stub for ``search_broadener`` (Task 43): advances bounded ``retry_count`` (max 2)."""
-    return {
-        "current_stage": "search_broadener",
-        "retry_count": state["retry_count"] + 1,
-    }
-
-
-def skill_extractor_stub(state: AgentState) -> dict[str, object]:
-    """Stub for ``skill_extractor`` (Task 45): offline pass-through preserving extracted skills."""
-    return {"current_stage": "skill_extractor"}
-
-
-def analytics_stub(state: AgentState) -> dict[str, object]:
-    """Stub for ``analytics`` (Tasks 46-48): offline pass-through preserving metrics."""
-    return {"current_stage": "analytics"}
 
 
 def brief_generator_stub(state: AgentState) -> dict[str, object]:
@@ -229,15 +190,48 @@ def route_after_job_fetcher(state: AgentState) -> Literal["__end__", "post_filte
 
 def route_after_post_filter(
     state: AgentState,
-) -> Literal["skill_extractor", "search_broadener", "brief_generator"]:
-    """Route sufficient or max-retried results through normal, sparse, or zero-posting paths."""
+) -> Literal["__end__", "skill_extractor", "search_broadener", "brief_generator"]:
+    """Route sufficient, broadening-eligible, or max-retried degraded paths cleanly."""
+    if not isinstance(state, Mapping):
+        raise TypeError(f"AgentState must be a mapping, got {type(state).__name__}.")
+
+    if state.get("is_fatal_error") is True:
+        return END
+
+    if "is_sufficient_postings" not in state or not isinstance(state["is_sufficient_postings"], bool):
+        raise ValueError("Missing or invalid boolean 'is_sufficient_postings' in AgentState.")
+
+    retry_count = state.get("retry_count", 0)
+    if isinstance(retry_count, bool) or not isinstance(retry_count, int) or retry_count < 0:
+        raise ValueError(f"Invalid 'retry_count' in AgentState: {retry_count!r}.")
+
+    filtered = state.get("filtered_postings", ())
+    if not isinstance(filtered, Sequence) or isinstance(filtered, (str, bytes)):
+        raise TypeError("Invalid 'filtered_postings' in AgentState: expected sequence.")
+
     if state["is_sufficient_postings"]:
         return "skill_extractor"
-    if state["retry_count"] < 2:
+
+    if not state.get("degraded_mode", False) and retry_count < MAX_BROADENING_RETRIES:
         return "search_broadener"
-    if len(state["filtered_postings"]) > 0:
+
+    if len(filtered) > 0:
         return "skill_extractor"
     return "brief_generator"
+
+
+def route_after_search_broadener(
+    state: AgentState,
+) -> Literal["__end__", "job_fetcher", "skill_extractor", "brief_generator"]:
+    """Continue to ``job_fetcher`` with a widened plan or halt early into degraded/fatal exit."""
+    if not isinstance(state, Mapping):
+        raise TypeError(f"AgentState must be a mapping, got {type(state).__name__}.")
+    if state.get("is_fatal_error") is True:
+        return END
+    if state.get("degraded_mode") is True:
+        filtered = state.get("filtered_postings", ())
+        return "skill_extractor" if len(filtered) > 0 else "brief_generator"
+    return "job_fetcher"
 
 
 # ---------------------------------------------------------------------------
@@ -245,20 +239,46 @@ def route_after_post_filter(
 # ---------------------------------------------------------------------------
 
 
-def build_graph() -> StateGraph[AgentState]:
+def build_graph(
+    *,
+    bound_model: Any | None = None,
+    adzuna_tool: Any | None = None,
+    job_fetcher: Callable[[AgentState], dict[str, object]] | None = None,
+    skill_extractor_llm: Any | None = None,
+    skill_extractor: Callable[[AgentState], dict[str, object]] | None = None,
+) -> StateGraph[AgentState]:
     """Construct the uncompiled Talent Market Scout ``StateGraph`` over ``AgentState``."""
     builder: StateGraph[AgentState] = StateGraph(AgentState)
+
+    active_job_fetcher = (
+        job_fetcher
+        if job_fetcher is not None
+        else (
+            make_job_fetcher_node(bound_model=bound_model, adzuna_tool=adzuna_tool)
+            if (bound_model is not None or adzuna_tool is not None)
+            else job_fetcher_node
+        )
+    )
+    active_skill_extractor = (
+        skill_extractor
+        if skill_extractor is not None
+        else (
+            make_skill_extractor_node(skill_extractor_llm)
+            if skill_extractor_llm is not None
+            else skill_extractor_node
+        )
+    )
 
     builder.add_node("request_intake", request_intake_node)
     builder.add_node("clarity_evaluator", clarity_evaluator_node)
     builder.add_node("clarification", clarification_node)
-    builder.add_node("search_planner", search_planner_stub)
+    builder.add_node("search_planner", search_planner_node)
     builder.add_node("search_approval", search_approval_stub)
-    builder.add_node("job_fetcher", job_fetcher_stub)
-    builder.add_node("post_filter", post_filter_stub)
-    builder.add_node("search_broadener", search_broadener_stub)
-    builder.add_node("skill_extractor", skill_extractor_stub)
-    builder.add_node("analytics", analytics_stub)
+    builder.add_node("job_fetcher", active_job_fetcher)
+    builder.add_node("post_filter", post_filter_node)
+    builder.add_node("search_broadener", search_broadener_node)
+    builder.add_node("skill_extractor", active_skill_extractor)
+    builder.add_node("analytics", analytics_node)
     builder.add_node("brief_generator", brief_generator_stub)
     builder.add_node("report_renderer", report_renderer_stub)
 
@@ -310,12 +330,22 @@ def build_graph() -> StateGraph[AgentState]:
         "post_filter",
         route_after_post_filter,
         {
+            END: END,
             "skill_extractor": "skill_extractor",
             "search_broadener": "search_broadener",
             "brief_generator": "brief_generator",
         },
     )
-    builder.add_edge("search_broadener", "job_fetcher")
+    builder.add_conditional_edges(
+        "search_broadener",
+        route_after_search_broadener,
+        {
+            END: END,
+            "job_fetcher": "job_fetcher",
+            "skill_extractor": "skill_extractor",
+            "brief_generator": "brief_generator",
+        },
+    )
     builder.add_edge("skill_extractor", "analytics")
     builder.add_edge("analytics", "brief_generator")
     builder.add_edge("brief_generator", "report_renderer")
@@ -324,14 +354,28 @@ def build_graph() -> StateGraph[AgentState]:
     return builder
 
 
-def compile_graph(checkpointer: BaseCheckpointSaver | None = None) -> CompiledStateGraph:
+def compile_graph(
+    checkpointer: BaseCheckpointSaver | None = None,
+    *,
+    bound_model: Any | None = None,
+    adzuna_tool: Any | None = None,
+    job_fetcher: Callable[[AgentState], dict[str, object]] | None = None,
+    skill_extractor_llm: Any | None = None,
+    skill_extractor: Callable[[AgentState], dict[str, object]] | None = None,
+) -> CompiledStateGraph:
     """Compile the ``StateGraph`` with an active ``MemorySaver`` checkpointer.
 
     When ``checkpointer`` is omitted, creates a fresh ``MemorySaver()`` instance scoped
     to the returned compiled graph so unrelated callers never share global state.
     """
     active_checkpointer = checkpointer if checkpointer is not None else MemorySaver()
-    return build_graph().compile(checkpointer=active_checkpointer)
+    return build_graph(
+        bound_model=bound_model,
+        adzuna_tool=adzuna_tool,
+        job_fetcher=job_fetcher,
+        skill_extractor_llm=skill_extractor_llm,
+        skill_extractor=skill_extractor,
+    ).compile(checkpointer=active_checkpointer)
 
 
 def build_thread_config(thread_id: str) -> RunnableConfig:

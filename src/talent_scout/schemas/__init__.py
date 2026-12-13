@@ -1,7 +1,32 @@
 """Schema contracts and LangGraph state definitions for Talent Market Scout."""
 
+from talent_scout.schemas.analytics import (
+    CompensationPeriod,
+    CompensationStats,
+    DemandStats,
+    EmployerCount,
+    NormalizedSkillFrequency,
+)
 from talent_scout.schemas.clarity import ClarityAssessment
+from talent_scout.schemas.posting import (
+    SALARY_PERIOD_VALUES,
+    AdzunaSearchResult,
+    PostingRecord,
+    SalaryPeriod,
+)
 from talent_scout.schemas.request import HiringRequest, WorkMode
+from talent_scout.schemas.search import (
+    D04_DEFAULT_TARGET_POSTING_COUNT,
+    D04_MAX_PAGES_PER_ATTEMPT,
+    D04_MAX_RESULTS_PER_PAGE,
+    SUPPORTED_ADZUNA_COUNTRY_CODES,
+    SearchPlan,
+)
+from talent_scout.schemas.skills import (
+    BatchSkillExtraction,
+    PostingSkillExtraction,
+    SkillExtractionStatus,
+)
 from talent_scout.schemas.state import (
     AgentState,
     AnalysisMode,
@@ -41,30 +66,47 @@ from talent_scout.schemas.state import (
 
 __all__ = [
     "AgentState",
+    "AdzunaSearchResult",
     "AnalysisMode",
     "AppliedPreferences",
+    "BatchSkillExtraction",
     "BroadeningHistoryEntry",
     "ClarityAssessment",
+    "CompensationPeriod",
+    "CompensationStats",
     "CompensationStatsSnapshot",
     "CompensationStatsState",
     "ConfidenceFactorsDict",
     "ConfidenceTag",
+    "D04_DEFAULT_TARGET_POSTING_COUNT",
+    "D04_MAX_PAGES_PER_ATTEMPT",
+    "D04_MAX_RESULTS_PER_PAGE",
+    "DemandStats",
     "DemandStatsSnapshot",
     "DemandStatsState",
+    "EmployerCount",
     "ExtractionStatus",
     "HiringOutlookLabel",
     "HiringRequest",
     "NormalizedSkillCount",
+    "NormalizedSkillFrequency",
+    "PostingRecord",
     "PostingRecordSnapshot",
     "PostingRecordState",
+    "PostingSkillExtraction",
     "PostingSkillExtractionSnapshot",
     "PostingSkillExtractionState",
     "RawRequestPayload",
     "RunNoteEvent",
     "RunStatus",
+    "SALARY_PERIOD_VALUES",
+    "SUPPORTED_ADZUNA_COUNTRY_CODES",
+    "SalaryPeriod",
+    "SearchPlan",
     "SearchPlanSnapshot",
     "SearchPlanState",
     "SearchQueryLogEntry",
+    "SkillExtractionStatus",
     "TalentMarketBriefSnapshot",
     "TalentMarketBriefState",
     "WorkMode",

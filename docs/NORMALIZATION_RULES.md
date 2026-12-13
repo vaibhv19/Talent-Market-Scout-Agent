@@ -78,7 +78,7 @@ Deterministic normalization classifies every posting's pay period into one of si
 | `"annual"` | Explicitly tagged or parsed as per-year compensation (`yr`, `annual`, `annually`, `pa`, `per annum`, `lpa` after explicit scale parse if applicable). | Yes |
 | `"unknown"` | Pay period omitted by source API, ambiguous, or unparseable. **Mandatory default.** | **No** (excluded from normalized period stats) |
 
-> **Required Pre-Implementation Contract Update (`DATA_CONTRACTS.md` & Task 27):** `docs/DATA_CONTRACTS.md` (§2C `PostingRecord`) currently defines `salary_period` as `Literal["annual", "monthly", "hourly", "unknown"]`, omitting `"daily"` and `"weekly"`. Before implementation begins, `PostingRecord.salary_period` **must** be updated to `Literal["hourly", "daily", "weekly", "monthly", "annual", "unknown"]` in both `docs/DATA_CONTRACTS.md` (when contract revisions are permitted) and the Task 27 Pydantic data-contract implementation. `CompensationStats.salary_period` remains restricted to the normalized comparison period (`Literal["annual", "monthly", "hourly", "unknown"]`). `docs/DATA_CONTRACTS.md` is intentionally not modified during this Task 23 deliverable.
+> **Decision D-01 Alignment (`RESOLVED — User approved`):** Both `docs/DATA_CONTRACTS.md` (§2C `PostingRecord.salary_period`) and `docs/NORMALIZATION_RULES.md` (§2.3) standardize on the canonical six-value enum `Literal["hourly", "daily", "weekly", "monthly", "annual", "unknown"]` (using `"annual"` as the canonical literal, not `"yearly"`). `CompensationStats.salary_period` remains restricted to the normalized comparison period (`Literal["annual", "monthly", "hourly", "unknown"]`). Existing conversion multipliers (`monthly * 12`, `weekly * 52`, `daily * 260`, `hourly * 2080`) remain unchanged.
 
 ---
 
@@ -106,18 +106,21 @@ If converting between non-annual target periods (e.g., target `"monthly"` or `"h
 
 ---
 
-### 2.5 Ranges, Bounds, and Midpoint Calculation (Proposed)
+### 2.5 Ranges, Bounds, and Midpoint Calculation (`D-05` — RESOLVED: User approved)
 
 For a posting with raw `(salary_min, salary_max)`:
 
-1. **Both bounds present and valid (`salary_min > 0` and `salary_max >= salary_min`):**
+1. **Closed salary range — Both bounds present and valid (`salary_min > 0`, `salary_max > 0`, finite, and `salary_max >= salary_min`):**
    - Representative point value = midpoint:
      $$V_{\text{orig}} = \frac{\text{salary\_min} + \text{salary\_max}}{2.0}$$
-   - If `salary_min == salary_max` (single fixed figure represented as equal bounds), midpoint equals `salary_min`.
-2. **Single bound present (`salary_min > 0` and `salary_max is None`, or `salary_min is None` and `salary_max > 0`):**
-   - **Proposed baseline:** Use the single valid positive bound as $V_{\text{orig}}$ (so open-ended minimums such as `"from $80,000"` or single-figure maximums are not silently discarded) **and** record the count of single-bound estimates in `RunNotes.assumptions`. *(Open calibration: stakeholders may choose to restrict median/IQR strictly to closed ranges or retain single bounds; see Section 8.)*
+   - If `salary_min == salary_max` (single fixed figure represented as equal closed bounds), midpoint equals `salary_min`.
+   - Eligible for primary compensation statistics (`median_salary`, `p25_salary`, `p75_salary`, IQR) if disclosed, known-period, and currency-compatible (`D-05`).
+2. **Single bound present (`salary_min > 0` and `salary_max is None`, or `salary_min is None` and `salary_max > 0`) — Excluded from Primary Stats (`D-05`):**
+   - **Approved Policy (`D-05 — RESOLVED: User approved`):** Primary compensation statistics (`median_salary`, `p25_salary`, `p75_salary`, and IQR) require **closed salary ranges only** (`both salary_min and salary_max present and valid`).
+   - **Retention vs. Statistical Inclusion Distinction:** Incomplete single-bound records (as well as records with neither bound) are **retained faithfully inside the posting dataset** (`PostingRecord` in `raw_postings`, `deduped_postings`, and `filtered_postings`) and preserved for demand/skill/audit inspection, **must never have the missing bound fabricated**, and **must never be used as a point estimate** in `median_salary`, `p25_salary`, `p75_salary`, or IQR calculations.
+   - Track the excluded single-bound record count explicitly (`single_bound_excluded_count`) and disclose it in `RunNotes.data_limitations` and `CompensationStats.salary_basis_note`.
 3. **Missing, non-numeric, non-finite, zero, negative, or inverted bounds:**
-   - **Missing (`salary_min is None and salary_max is None`):** treated as **no salary data** (`salary_available = False`). Never treated as `0`.
+   - **Missing (`salary_min is None and salary_max is None`):** treated as **no salary data** (`salary_available = False`). Never treated as `0`. Retained in `PostingRecord` dataset (`disclosure_pct` denominator includes the posting), excluded from all salary statistics.
    - **Non-numeric or boolean inputs:** reject `bool` (`True`/`False`, which subclass `int` in Python), strings, lists, or arbitrary objects; treat as invalid (`salary_available = False`) and emit a diagnostic warning rather than failing or coercing.
    - **Non-finite floats (`NaN`, `+inf`, `-inf`):** explicitly validate with `math.isfinite()` (Python comparisons such as `nan <= 0` return `False`, so an explicit finiteness check is mandatory). Reject any bound that is `NaN`, `+inf`, or `-inf`, set `salary_available = False`, and emit a diagnostic warning.
    - **Zero or negative (`min <= 0` when present, or `max <= 0` when present):** invalid compensation placeholder (many boards emit `0` for "unspecified"). Exclude from all salary counts and statistics, set `salary_available = False`, and append a diagnostic note in `RunNotes.data_limitations`.
@@ -146,20 +149,24 @@ Every posting with valid numeric salary data (`salary_available = True`) belongs
 
 ### 2.7 Aggregation Rules & Interaction with Confidence Scoring
 
-#### Eligible Sample for `median_salary`, `p25_salary`, and `p75_salary`
-A posting contributes its normalized value $V_{\text{norm}}$ to primary compensation statistics (`median_salary`, `p25_salary`, `p75_salary`) when **all** eligibility checks pass:
-1. Valid numeric salary (`salary_available = True`).
+#### Eligible Sample for `median_salary`, `p25_salary`, and `p75_salary` (`D-05`, `D-10` — RESOLVED: User approved)
+A posting contributes its normalized value $V_{\text{norm}}$ to primary compensation statistics (`median_salary`, `p25_salary`, `p75_salary`, IQR) when **all** eligibility checks pass:
+1. Valid **closed salary range** (`salary_min` and `salary_max` both present, finite, `> 0`, and `salary_max >= salary_min` per **`D-05` Resolved** — single-bound and no-bound records are preserved in the posting dataset but excluded from primary compensation math).
 2. Known salary period (`salary_period != "unknown"`).
 3. Compatible effective currency matching `reporting_currency` (no unverified FX conversion).
-4. **Strict Disclosed-Only Baseline Policy (Predicted-Only Primary Stats Disabled):**
-   - Primary `median_salary`, `p25_salary`, and `p75_salary` **must be computed exclusively from verified employer-disclosed salaries (`salary_is_predicted is False`)** that also have a known period (`salary_period != "unknown"`) and compatible currency.
-   - **Predicted-only primary statistics are explicitly disabled** in the baseline specification. If `verified_disclosed_eligible_count == 0` (even when `predicted_salary_count > 0`, as in predicted-heavy markets), `median_salary`, `p25_salary`, and `p75_salary` remain `None`, `CompensationStats.salary_basis_note` reports `0` verified disclosed salaries with full predicted/unknown breakdown counts, and confidence remains `LOW`. Predicted-only directional statistics must **not** be enabled unless a formal future stakeholder decision authorizes them (`DATA_CONTRACTS.md` §7, Section 8).
+4. **Strict Disclosed-Only Policy (`D-10` — RESOLVED: User approved):**
+   - Primary `median_salary`, `p25_salary`, `p75_salary`, and IQR **must be computed exclusively from verified employer-disclosed salaries (`salary_is_predicted is False`)** satisfying `D-05` and period/currency validation.
+   - **Predicted salaries (`salary_is_predicted is True`) remain permanently excluded from primary compensation statistics** (`median_salary`, `p25_salary`, `p75_salary`, IQR) and **must never** be pooled with employer-disclosed salaries into a single compensation distribution. If `verified_disclosed_eligible_count == 0` (even when `predicted_salary_count > 0`, as in predicted-heavy markets), `median_salary`, `p25_salary`, and `p75_salary` remain `None`, `CompensationStats.salary_basis_note` reports `0` verified closed-range disclosed salaries with explicit audit counts, and confidence remains `LOW`.
+   - Predicted salary counts (`predicted_salary_count`) and shares (`predicted_share_pct`) are retained and reported separately for auditing; any future optional display of predicted salary figures must preserve explicit separation and clear `"ADZUNA PREDICTED ESTIMATE"` labelling.
 
-#### Percentile Calculation Method (Proposed)
-- For sorted values $[x_1, x_2, \dots, x_k]$:
-  - $k = 0$: `median_salary = p25_salary = p75_salary = None`.
-  - $k = 1$: `median_salary = p25_salary = p75_salary = x_1` (single-sample limitation noted; confidence `LOW`).
-  - $k \ge 2$: Deterministic linear interpolation (`R-7` / `numpy.percentile(..., method="linear")` / Python `statistics.quantiles`-compatible linear interpolation, exact method documented once `TECH_STACK.md` pandas/stdlib decision is finalized).
+#### Percentile Calculation Method (`D-06` — RESOLVED: User approved: Pure-Python Linear Interpolation)
+For sorted eligible values $[x_0, x_1, \dots, x_{n-1}]$ computed purely in Python (`math.floor` / `math.ceil`, **no NumPy or Pandas added solely for percentiles**):
+- **$n = 0$ (empty sample):** `median_salary = p25_salary = p75_salary = None`.
+- **$n = 1$ (single eligible record):** `median_salary = p25_salary = p75_salary = x_0` (boundary case; single-sample caveat noted and confidence stays `LOW`).
+- **$n \ge 2$ (including small samples, odd/even $n$, and duplicate values):** Deterministic `R-7` linear interpolation for percentile $p \in [0.0, 100.0]$:
+  $$\text{pos} = (n - 1) \cdot \frac{p}{100.0}, \quad \text{lo} = \lfloor \text{pos} \rfloor, \quad \text{hi} = \lceil \text{pos} \rceil$$
+  $$\text{percentile}(x, p) = x_{\text{lo}} + (\text{pos} - \text{lo}) \cdot (x_{\text{hi}} - x_{\text{lo}})$$
+  - Boundary percentiles (`p = 0.0` -> `x_0`, `p = 100.0` -> `x_{n-1}`), `P25` (`p = 25.0`), `Median` (`p = 50.0`), and `P75` (`p = 75.0`) satisfy $x_0 \le P25 \le \text{Median} \le P75 \le x_{n-1}$ deterministically, including when duplicate values are present.
 
 #### Interaction with `CONFIDENCE_THRESHOLDS.md`
 Compensation normalization directly supplies the exact counters used by `CONFIDENCE_THRESHOLDS.md`:
@@ -313,6 +320,7 @@ To ensure adding or modifying an alias never silently alters historical runs or 
 | **1. Annual salary range (disclosed, explicit currency)** | `(1200000, 1800000, "annual", False, "INR", "INR")` | Valid disclosed annual midpoint `1,500,000 INR`; `disclosed_salary_count += 1`; enters verified coverage & median/IQR. | Known period (`annual * 1`), explicit currency, `salary_is_predicted=False`. |
 | **2. Monthly salary range (disclosed, inferred currency)** | `(80000, 100000, "monthly", False, None, "INR")` | Midpoint `90,000/mo` -> annualized `1,080,000 INR` (`* 12`); `currency_provenance="inferred"`; enters verified stats with inferred-currency assumption note. | Known period (`monthly * 12`), explicit `False` disclosure, inferred currency logged transparently. |
 | **3. Hourly / Daily / Weekly rate conversion** | `(50.0, 60.0, "hourly", False, "USD", "USD")`; `(400, 400, "daily", False, "GBP", "GBP")`; `(1500, 1800, "weekly", False, "USD", "USD")` | Hourly midpoint `55 * 2080 = 114,400 USD/yr`; Daily `400 * 260 = 104,000 GBP/yr`; Weekly `1650 * 52 = 85,800 USD/yr`. | Converted deterministically via proposed standard full-time factors; `GBP` excluded if brief `reporting_currency="USD"`. |
+| **3b. Single-bound disclosed salary (`D-05` exclusion)** | `(1000000, None, "annual", False, "INR", "INR")` or `(None, 120000, "monthly", False, "USD", "USD")` | Posting preserved in `PostingRecord` dataset; `has_closed_range=False` (`single_bound_excluded_count += 1`); **excluded** from `median_salary`/`p25`/`p75`/IQR without fabricating missing bound or estimating point value. | Approved `D-05` policy requires closed ranges (`min` and `max` both present and valid) for primary stats. |
 | **4. Missing salary (`None`, `None`)** | `(None, None, "unknown", None, None, "INR")` | `salary_available = False`; excluded from all salary counts and median/IQR; **never** treated as `0`. | `disclosure_pct` denominator still includes this posting; `CONFIDENCE_THRESHOLDS` coverage decreases accordingly. |
 | **5. Zero, `NaN`, `inf`, non-numeric, `bool`, or inverted salary** | `(0.0, 0.0, "annual", False, "USD", "USD")`, `(float("nan"), 120000, ...)`, `(float("inf"), ...)`, `(True, ...)`, or `(90000, 70000, ...)` | Rejected (`salary_available = False`); excluded from `salary_available_count`, `disclosed_salary_count`, `median_salary`, `p25_salary`, `p75_salary`; diagnostic warning added to `RunNotes.data_limitations`. | `math.isfinite()` + numeric/non-bool + range validation guarantees corrupted numbers never reach stats. |
 | **6. Ambiguous / Unknown salary period (even if disclosed)** | `(100000, 120000, "unknown", False, None, "INR")` | `salary_available_count += 1`, `disclosed_salary_count += 1`, `unknown_period_excluded_count += 1`; **excluded** from annual comparison, median/IQR, and verified confidence `signal_bearing_count`. | Could be monthly or annual; assuming annual would silently corrupt stats (`CONFIDENCE_THRESHOLDS.md` §5). |
@@ -681,12 +689,28 @@ def normalize_posting_salary(
     else:
         provenance = "unknown"
 
-    if min_val is not None and max_val is not None:
-        midpoint = (min_val + max_val) / 2.0
-        single_bound = False
-    else:
-        midpoint = float(min_val if min_val is not None else max_val)  # type: ignore[arg-type]
-        single_bound = True
+    # D-05: closed salary range required for normalized compensation point calculation.
+    has_closed_range = min_val is not None and max_val is not None
+    if not has_closed_range:
+        warnings.append(
+            f"{posting_id}: Single-bound salary record preserved in dataset but excluded from "
+            "primary compensation stats (D-05 requires closed salary range)."
+        )
+        return NormalizedPostingSalary(
+            posting_id,
+            True,
+            provenance,
+            eff_currency,
+            currency_prov,
+            salary_period if salary_period in ANNUALIZATION_MULTIPLIERS else "unknown",
+            None,
+            True,
+            "single_bound_excluded",
+            warnings,
+        )
+
+    midpoint = (min_val + max_val) / 2.0  # type: ignore[operator]
+    single_bound = False
 
     if eff_currency is None:
         warnings.append(f"{posting_id}: Salary present without resolved currency; excluded from currency-specific stats.")
@@ -728,7 +752,9 @@ def normalize_posting_salary(
 
 
 def _linear_percentile(sorted_vals: list[float], pct: float) -> Optional[float]:
-    """Deterministic linear-interpolation percentile on pre-sorted non-empty numeric list."""
+    """Deterministic pure-Python R-7 linear-interpolation percentile on pre-sorted values (D-06)."""
+    if pct < 0.0 or pct > 100.0:
+        raise ValueError(f"Percentile must be between 0.0 and 100.0, got {pct!r}.")
     n = len(sorted_vals)
     if n == 0:
         return None
@@ -784,11 +810,12 @@ def aggregate_compensation(
         else 0.0
     )
 
-    # Disclosed-only verified records compatible with reporting_currency and known period
+    # Disclosed-only verified closed-range records compatible with reporting_currency and known period (D-05, D-10)
     eligible_disclosed_records = [
         r
         for r in normalized_records
         if r.salary_available
+        and not r.single_bound_used
         and r.provenance == "disclosed"
         and r.normalized_value is not None
         and math.isfinite(r.normalized_value)
@@ -839,15 +866,18 @@ def aggregate_compensation(
     mismatch_detail = ", ".join(mismatch_currency_labels)
 
     inferred_used_count = sum(1 for r in eligible_disclosed_records if r.currency_provenance == "inferred")
-    single_bound_count = sum(1 for r in eligible_disclosed_records if r.single_bound_used)
+    single_bound_excluded_count = sum(
+        1 for r in normalized_records if r.salary_available and r.single_bound_used
+    )
 
     if inferred_used_count > 0 and resolved_currency is not None:
         assumptions.append(
             f"Currency inferred as {resolved_currency} from endpoint metadata on {inferred_used_count} disclosed posting(s)."
         )
-    if single_bound_count > 0:
+    if single_bound_excluded_count > 0:
         assumptions.append(
-            f"Used single reported salary bound as point estimate on {single_bound_count} disclosed posting(s)."
+            f"Excluded {single_bound_excluded_count} single-bound salary posting(s) from primary median/P25/P75/IQR "
+            "per D-05 closed-range policy while preserving original postings."
         )
     if currency_mismatch_excluded > 0:
         warnings.append(
@@ -870,14 +900,16 @@ def aggregate_compensation(
 
     if verified_signal_bearing_count == 0:
         salary_basis_note = (
-            f"No verified employer-disclosed salaries with known period for primary median/IQR "
-            f"(predicted={predicted_salary_count}, unknown_classification={unknown_cls_count}, "
+            f"No verified closed-range employer-disclosed salaries with known period for primary median/IQR "
+            f"(single_bound_excluded={single_bound_excluded_count}, predicted={predicted_salary_count}, "
+            f"unknown_classification={unknown_cls_count}, "
             f"unknown_period_excluded={unknown_period_excluded_count}{mismatch_note_fragment})."
         )
     else:
         salary_basis_note = (
-            f"Computed strictly from {verified_signal_bearing_count} verified employer-disclosed posting(s) "
-            f"in {resolved_currency} ({target_period} basis); excluded {predicted_salary_count} predicted, "
+            f"Computed strictly from {verified_signal_bearing_count} closed-range verified employer-disclosed posting(s) "
+            f"in {resolved_currency} ({target_period} basis) via pure-Python linear interpolation; excluded "
+            f"{single_bound_excluded_count} single-bound, {predicted_salary_count} predicted, "
             f"{unknown_cls_count} unknown-classification, {unknown_period_excluded_count} unknown-period"
             f"{mismatch_note_fragment} record(s)."
         )
@@ -1093,7 +1125,7 @@ Every value returned by Section 5 functions maps either to an existing documente
 | Function Output / Key | Current Documented Destination | Classification | Future Contract / State Change Required |
 | --- | --- | --- | --- |
 | `normalize_posting_salary()` -> `NormalizedPostingSalary` | Service-internal intermediate input to `aggregate_compensation()` (`warnings` forwarded upward) | Proposed | None (internal helper output). |
-| `aggregate_compensation()["compensation_stats"]` | `AgentState.compensation_stats` (`STATE_SCHEMA.md`) and `TalentMarketBrief.compensation` (`DATA_CONTRACTS.md` `CompensationStats`) | Established | Extend `PostingRecord.salary_period` for `"daily"`/`"weekly"` inputs before ingestion. |
+| `aggregate_compensation()["compensation_stats"]` | `AgentState.compensation_stats` (`STATE_SCHEMA.md`) and `TalentMarketBrief.compensation` (`DATA_CONTRACTS.md` `CompensationStats`) | Established (`D-01` Resolved) | None (`PostingRecord.salary_period` updated in `DATA_CONTRACTS.md` to all six values). |
 | `aggregate_compensation()["verified_signal_bearing_count"]` | `signal_bearing_count` input to `classify_insight_confidence()` (`CONFIDENCE_THRESHOLDS.md` §2B, §5) | Established | None (analytics-to-confidence handoff). |
 | `aggregate_compensation()["warnings"]` | `AgentState.warnings` (`STATE_SCHEMA.md`) and `RunNotes.data_limitations` (`DATA_CONTRACTS.md`) | Established | None. |
 | `aggregate_compensation()["assumptions"]` | `RunNotes.assumptions` (`DATA_CONTRACTS.md`) | Established | None. |
@@ -1118,6 +1150,8 @@ All normalization tests must run offline against static fixtures (`NFR-05`, zero
 | `NORM-SAL-05` | Predicted (`True`) and unknown classification (`None`) partitioning | Neither increments `disclosed_salary_count` or `verified_signal_bearing_count`, and neither enters disclosed-only `median_salary`/`p25`/`p75`; `(predicted + unknown) / salary_available > 0.25` triggers predicted-heavy cap upstream. |
 | `NORM-SAL-06` | Currency precedence, conflict warning, non-ISO rejection & cross-currency exclusion | Explicit `salary_currency="EUR"` wins over `inferred_currency="USD"` with conflict warning; non-ISO `"XYZ"` fails membership validation (unlike regex-only check) and emits warning; `"EUR"` is excluded from `"USD"` median/IQR without FX conversion. |
 | `NORM-SAL-07` | Zero analysed postings (`total_postings_analysed = 0`) | `disclosure_pct == 0.0`, `predicted_share_pct == 0.0`, `median_salary = p25 = p75 = None`, no `ZeroDivisionError`. |
+| `NORM-SAL-08` | Single-bound salary preservation & exclusion (`D-05`) | `(1000000, None, "annual", False, "INR", "INR")` stays retained in `PostingRecord` dataset, sets `single_bound_used=True`, and is excluded from `median_salary`, `p25_salary`, `p75_salary`, and IQR (`single_bound_excluded_count == 1`). |
+| `NORM-SAL-09` | Pure-Python linear percentile math (`D-06`) | Odd counts (`n=3`), even counts (`n=4`), small samples (`n=0, 1, 2`), duplicate values (`[100, 100, 100, 200]`), and boundary percentiles (`p=0.0`, `p=25.0`, `p=50.0`, `p=75.0`, `p=100.0`) match deterministic linear interpolation with zero NumPy/Pandas calls. |
 | `NORM-SKL-01` | Same-posting duplicate aliases (`"PowerBI"`, `"power-bi"`, `"power_bi"`, `"MS Power BI"`) | `Power BI` `posting_count == 1`; `merged_variants` preserves all raw strings. |
 | `NORM-SKL-02` | Cross-posting skill count & boundedness invariant | Across 4 postings where 3 mention Python variants, `posting_count == 3`, `posting_share_pct == 75.0`, `posting_count <= 4`; passing more extractions than `total_postings_analysed` raises `ValueError`. |
 | `NORM-SKL-03` | Anti-false-merge suite | `Java` != `JavaScript`; `React` != `React Native`; `C` != `C++` != `C#`; `SQL` != `PostgreSQL`. |
@@ -1131,7 +1165,7 @@ All normalization tests must run offline against static fixtures (`NFR-05`, zero
 | Specification Document | Verified Alignment |
 | --- | --- |
 | `docs/PRD.md` (`FR-14`, `FR-15`, `§5C`, `§5D`, `§16.5`) | Enforces consistent period/currency comparison without fabricated FX, normalized skill merging, and `<= 1` count per posting. |
-| `docs/DATA_CONTRACTS.md` (`PostingRecord`, `CompensationStats`, `NormalizedSkillFrequency`, `TalentMarketBrief.soft_skills`) | Preserves `salary_currency` vs. `inferred_currency`, `salary_is_predicted: bool \| None`, `unknown` period default, `merged_variants`, and optional `soft_skills: list[NormalizedSkillFrequency] = []` (`D-03` Option A resolved). **Remaining pre-implementation contract update (`D-01`):** extend `PostingRecord.salary_period` to include `"daily"` and `"weekly"`. |
+| `docs/DATA_CONTRACTS.md` (`PostingRecord`, `CompensationStats`, `NormalizedSkillFrequency`, `TalentMarketBrief.soft_skills`) | Preserves `salary_currency` vs. `inferred_currency`, `salary_is_predicted: bool \| None`, `unknown` period default, `merged_variants`, `PostingRecord.salary_period` six-value enum (`hourly`, `daily`, `weekly`, `monthly`, `annual`, `unknown` under `D-01` Resolved), and optional `soft_skills: list[NormalizedSkillFrequency] = []` (`D-03` Option A resolved). |
 | `docs/STATE_SCHEMA.md` (`§2.7`, `§2.8`, `§4.2`) | Writes `skill_variant_merges`, `normalized_skill_counts`, separate `normalized_soft_skill_counts` (`D-03` Option A resolved), `skill_extraction_warnings`, and `compensation_stats` with replay-safe `posting_id` deduplication. |
 | `docs/TECH_STACK.md` (§2.1) | Aligns offline validation on the approved static, locally versioned ISO-4217 alphabetic allowlist (`D-02` Resolved) with zero additional currency dependencies and zero external API/FX lookups. |
 | `docs/CONFIDENCE_THRESHOLDS.md` (`§2B`, `§2C`, `§4.5`, `§5`) | Ensures unknown-period salaries stay in `salary_available_count` but are excluded from `verified_signal_bearing_count`, and separates `disclosed`, `predicted`, and `unknown` partitions accurately. |
@@ -1142,7 +1176,7 @@ All normalization tests must run offline against static fixtures (`NFR-05`, zero
 ## 8. Established Decisions vs. Proposed Rules and Unresolved Questions
 
 ### Already Established by Existing Specs
-1. `PostingRecord.salary_period` defaults to `"unknown"` (never `"annual"`).
+1. `PostingRecord.salary_period` supports `Literal["hourly", "daily", "weekly", "monthly", "annual", "unknown"]` (`Decision D-01 — RESOLVED: User approved`; `"annual"` is canonical, not `"yearly"`) and defaults to `"unknown"` (never `"annual"`).
 2. `PostingRecord.salary_is_predicted` is `bool | None` (never silently defaulted to `False`).
 3. Explicit source currency (`salary_currency`) is strictly separated from endpoint-inferred currency (`inferred_currency`).
 4. Missing salaries remain `None` and are never coerced to `0`.
@@ -1151,14 +1185,13 @@ All normalization tests must run offline against static fixtures (`NFR-05`, zero
 7. Each normalized skill counts at most once per unique analysed posting (`FR-15`), while raw mentions are retained in `merged_variants`.
 8. **Offline static ISO-4217 currency allowlist (`D-02` Resolved, `docs/TECH_STACK.md`):** Currency membership validation uses a complete, verified, static, locally versioned ISO-4217 alphabetic allowlist maintained inside the project, operating 100% offline with zero additional currency-validation dependencies and zero external API or FX lookups.
 9. **Separate persisted soft-skill bucket (`D-03` Resolved — Option A):** Generic soft skills (`Communication`, `Teamwork`, `Problem Solving`, `Analytical Skills`, `Time Management`, `Leadership`, etc.) are persisted in `AgentState.normalized_soft_skill_counts` (`STATE_SCHEMA.md`) and optional `TalentMarketBrief.soft_skills: list[NormalizedSkillFrequency] = []` (`DATA_CONTRACTS.md`), never mixing into primary technical skill rankings (`skills`).
+10. **Closed salary ranges only (`D-05` — RESOLVED: User approved):** Primary compensation statistics (`median_salary`, `p25_salary`, `p75_salary`, IQR) require both `salary_min` and `salary_max` present and valid (`> 0`, finite, `salary_max >= salary_min`); single-bound and no-bound records remain preserved in the posting dataset (`PostingRecord`) without fabricating bounds or estimating point values, and are excluded from primary compensation calculations.
+11. **Pure-Python linear interpolation (`D-06` — RESOLVED: User approved):** `p25_salary`, `median_salary`, and `p75_salary` use pure-Python `R-7` linear interpolation (`pos = (n - 1) * (pct / 100.0)`, $n=0 \implies \text{None}$, $n=1 \implies x_0$), with zero NumPy/Pandas dependency added solely for percentiles.
+12. **Predicted salaries excluded from primary stats (`D-10` — RESOLVED: User approved):** Employer-disclosed salaries (`salary_is_predicted is False`) satisfying `D-05` enter primary stats; predicted salaries (`salary_is_predicted is True`) never enter primary median/P25/P75/IQR and never pool into employer-disclosed distributions (retained separately for auditing/counts/coverage, with explicit labelling mandatory if ever surfaced separately).
 
 ### Proposed Baseline Conventions (Open to Calibration)
-1. Primary `median_salary`, `p25_salary`, and `p75_salary` follow a strict disclosed-only baseline; predicted-only primary statistics are disabled unless explicitly authorized later.
-2. Initial curated `EXACT_SKILL_ALIASES`, `FOLDED_SKILL_ALIASES`, `AMBIGUOUS_SKILL_TOKENS`, and `GENERIC_SOFT_SKILL_ALIASES` dictionaries governed by `SKILL_ALIAS_MAP_VERSION = "1.0.0-proposed"`, literal + folded disjointness assertions, and explicit SemVer bump rules.
-3. Standard annualization multipliers (`monthly * 12`, `weekly * 52`, `daily * 260`, `hourly * 2080`), single-bound point estimates with logged assumptions, and `R-7` linear interpolation for percentiles.
+1. Initial curated `EXACT_SKILL_ALIASES`, `FOLDED_SKILL_ALIASES`, `AMBIGUOUS_SKILL_TOKENS`, and `GENERIC_SOFT_SKILL_ALIASES` dictionaries governed by `SKILL_ALIAS_MAP_VERSION = "1.0.0-proposed"`, literal + folded disjointness assertions, and explicit SemVer bump rules.
+2. Standard annualization multipliers (`monthly * 12`, `weekly * 52`, `daily * 260`, `hourly * 2080`) remain unchanged.
 
-### Remaining Unresolved Decisions (`PRD` §16.5 / `DATA_CONTRACTS` §7 / `TECH_STACK` §2)
-1. **Predicted-only compensation authorization:** Predicted salaries remain strictly excluded from primary `median_salary`, `p25_salary`, and `p75_salary` unless stakeholders later authorize a separate or fallback predicted-only directional metric.
-2. **Pre-implementation schema update (`D-01`):** Apply the required addition of `"daily"` and `"weekly"` to `PostingRecord.salary_period` in `DATA_CONTRACTS.md` / Task 27.
-3. **Single-bound salary inclusion:** Confirm whether single-bound salaries (`salary_min` only or `salary_max` only) should enter median/percentile calculations with an assumption note or be restricted to closed ranges only.
-4. **Percentile library choice:** Finalize Python `statistics` / pure-Python linear interpolation vs. `numpy`/`pandas` (`TECH_STACK.md` §2).
+### Remaining Unresolved Decisions
+- **None for Task 48 compensation policy:** `D-01` (6 salary periods), `D-02` (offline ISO-4217 allowlist), `D-05` (closed ranges only), `D-06` (pure-Python linear interpolation), and `D-10` (predicted exclusion from primary stats) are all formally **RESOLVED (`User approved`)**; cross-currency FX conversion remains explicitly disabled without an approved verified FX source. Only skill-map calibration (`SKILL_ALIAS_MAP_VERSION = "1.0.0-proposed"`) and non-compensation downstream decisions (`D-07`, `D-08`, `D-11`) remain outside Phase 5 compensation math.
