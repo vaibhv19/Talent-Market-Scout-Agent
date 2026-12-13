@@ -459,7 +459,7 @@ Every official task ID from **`1` through `86`** is represented **exactly once**
 | **Task 68** | Second pause for search-plan approval | Phase 9 | Recommended (`P1`) | **PENDING** | Task 67 + (`D-08`) | `FR-25` pre-fetch `interrupt()` + approve/edit/cancel (`"cancelled"`). |
 | **Task 69** | Send parallel analysis | Phase 9 | **Stretch (`P2`)** *(Non-blocking)* | **PENDING** | Tasks 44, 67 | LangGraph `Send` fan-out/fan-in worker execution for `>200` batches (`FR-26`). |
 | **Task 70** | Retry/fallback for malformed output | Phase 9 | Recommended (`P1`) | **PENDING** | Task 63 | Bounded validation repair loop (`FR-27`) prior to degraded fallback (`M2` core). |
-| **Task 71** | Deploy the application | Phase 9 | Recommended (`P1`) / **Optional (`Deliverable 8`)** | **PENDING** | Tasks 67–68, 70 | Hosted Streamlit deployment verification + secret config *(non-blocking for `M2`)*. |
+| **Task 71** | Deploy the application | Phase 9 | Recommended (`P1`) / **Optional (`Deliverable 8`)** | **COMPLETE** | Tasks 67–68, 70 | Hosted Render Free (`singapore`) + Cloudflare HTTPS verified (`https://marketscout.vaibhv19.dev`, `main` @ `bd8dddb`, `LIVE_API_ENABLED=false` + secret config). |
 | **Task 72** | Store user preferences | Phase 10 | **Stretch (`P2`)** | **PENDING** | Phase 9 (`M2`) + (`D-11`) | LangGraph `Store` preference save/load (`FR-28`, `UC-07`). |
 | **Task 73** | Verify stored preferences in a new thread | Phase 10 | **Stretch (`P2`)** | **PENDING** | Task 72 | Cross-thread preference recall test (`thread_id_1` -> `thread_id_2`). |
 | **Task 74** | Clear-request sample run | Phase 11 | Mandatory (`P0`) | **PENDING** | Phase 8/9 + **User Approval** | Live `samples/data_analyst_bangalore.{json,md}` (quota-tracked). |
