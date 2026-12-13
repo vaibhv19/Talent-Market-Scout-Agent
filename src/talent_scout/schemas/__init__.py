@@ -1,6 +1,8 @@
 """Schema contracts and LangGraph state definitions for Talent Market Scout."""
 
 from talent_scout.schemas.analytics import (
+    CompensationPeriod,
+    CompensationStats,
     DemandStats,
     EmployerCount,
     NormalizedSkillFrequency,
@@ -70,6 +72,8 @@ __all__ = [
     "BatchSkillExtraction",
     "BroadeningHistoryEntry",
     "ClarityAssessment",
+    "CompensationPeriod",
+    "CompensationStats",
     "CompensationStatsSnapshot",
     "CompensationStatsState",
     "ConfidenceFactorsDict",

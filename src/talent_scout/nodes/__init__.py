@@ -1,5 +1,6 @@
 """LangGraph workflow nodes for Talent Market Scout."""
 
+from talent_scout.nodes.analytics import analytics_node
 from talent_scout.nodes.clarification import (
     MAX_CLARIFICATION_ROUNDS,
     AnswerClassification,
@@ -39,6 +40,7 @@ __all__ = [
     "MAX_CLARIFICATION_ROUNDS",
     "AnswerClassification",
     "ClarificationAnswerAssessment",
+    "analytics_node",
     "assess_clarification_answer",
     "build_clarification_interrupt_payload",
     "build_deterministic_search_plan",

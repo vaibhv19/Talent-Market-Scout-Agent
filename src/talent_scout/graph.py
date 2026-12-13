@@ -18,6 +18,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, StateSnapshot
 
+from talent_scout.nodes.analytics import analytics_node
 from talent_scout.nodes.clarification import (
     clarification_node,
     normalize_clarification_resume_payload,
@@ -73,11 +74,6 @@ def search_approval_stub(state: AgentState) -> dict[str, object]:
     if state["plan_approved"] is False:
         updates["run_status"] = "cancelled"
     return updates
-
-
-def analytics_stub(state: AgentState) -> dict[str, object]:
-    """Stub for ``analytics`` (Tasks 46-48): offline pass-through preserving metrics."""
-    return {"current_stage": "analytics"}
 
 
 def brief_generator_stub(state: AgentState) -> dict[str, object]:
@@ -282,7 +278,7 @@ def build_graph(
     builder.add_node("post_filter", post_filter_node)
     builder.add_node("search_broadener", search_broadener_node)
     builder.add_node("skill_extractor", active_skill_extractor)
-    builder.add_node("analytics", analytics_stub)
+    builder.add_node("analytics", analytics_node)
     builder.add_node("brief_generator", brief_generator_stub)
     builder.add_node("report_renderer", report_renderer_stub)
 
