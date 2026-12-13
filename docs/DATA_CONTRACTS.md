@@ -60,8 +60,8 @@
 | `country_code` | `str` | Required | — | Lowercase 2-letter Adzuna country code (e.g., `"in"`, `"us"`, `"gb"`), validated against supported endpoints (`Decision pending` mapping table, `PRD` §16.6). |
 | `location_filter` | `str` | Required | — | Non-empty normalized `where` location string (e.g., `"Bangalore"`, `"Austin, TX"`). |
 | `max_days_old` | `int \| None` | Optional | `None` | Positive integer (`ge=1`) when date filtering is applied (`FR-05`); `None` if unrestricted. |
-| `target_posting_count` | `int` | Required | `50` *(Proposed)* | Positive integer (`ge=1`, `le=500` **Proposed**; exact pagination/quota cap **Decision pending** per `PRD` §16.4 & §9.4). |
-| `results_per_page` | `int` | Required | `50` | Integer `1..50` (Adzuna probe baseline used `50` per page). |
+| `target_posting_count` | `int` | Required | `50` | Positive integer (`1 <= target_posting_count <= 50` under `Decision D-04 — RESOLVED: User approved Option A`, single-page retrieval cap protecting Adzuna quota; no automatic multi-page pagination). |
+| `results_per_page` | `int` | Required | `50` | Integer `1..50` (Adzuna single-page retrieval max `1` page per attempt under `D-04`). |
 | `work_mode_filter` | `Literal["remote", "hybrid", "on-site"] \| None` | Optional | `None` | Carried from `HiringRequest` for post-retrieval relevance filtering or query terms. |
 | `seniority_filter` | `str \| None` | Optional | `None` | Carried from `HiringRequest` for title/relevance matching. |
 | `broadening_attempt` | `int` | Required | `0` | Read-only provenance snapshot (`0 <= broadening_attempt <= 2`) copied from `AgentState.retry_count`; **not** an independent counter. |
@@ -95,7 +95,7 @@
 | `salary_is_predicted` | `bool \| None` | Optional | `None` | Preserves raw Adzuna classification (`"1"` -> `True`, `"0"` -> `False`); remains `None` when missing/unrecognized so missing classification is **never** silently treated as employer-disclosed (`False`). |
 | `salary_currency` | `str \| None` | Optional | `None` | Explicitly supplied 3-letter ISO currency code from the source record; remains `None` when omitted by Adzuna (never silently filled with inferred currency). |
 | `inferred_currency` | `str \| None` | Optional | `None` | Currency inferred from Adzuna country endpoint (e.g., `"in"` -> `"INR"`, `"us"` -> `"USD"`) when `salary_currency` is `None`; kept strictly distinct from source-explicit `salary_currency` (`Decision pending` currency policy, `PRD` §16.5). |
-| `salary_period` | `Literal["annual", "monthly", "hourly", "unknown"]` | Required | `"unknown"` | Pay period from explicit source evidence or approved period-detection rules (`Decision pending`, `PRD` §16.5); defaults strictly to `"unknown"` when absent or unverified so missing period data never poses as `"annual"`. |
+| `salary_period` | `Literal["hourly", "daily", "weekly", "monthly", "annual", "unknown"]` | Required | `"unknown"` | Pay period from explicit source evidence or approved normalization rules (`Decision D-01 — RESOLVED: User approved`); supports all six values (`"annual"` canonical, not `"yearly"`) aligned with `NORMALIZATION_RULES.md` §2.3 and defaults strictly to `"unknown"` when absent or unverified so missing period data never poses as `"annual"`. |
 | `redirect_url` | `str \| None` | Optional | `None` | Validated HTTP/HTTPS URL string (`redirect_url` from Adzuna) for evidence citations. |
 | `created_at` | `datetime \| None` | Optional | `None` | Parsed UTC ISO-8601 datetime from Adzuna `created`; `None` if unparseable. |
 
@@ -516,8 +516,8 @@ flowchart LR
 - **Pre-existing documentation note (left unmodified):** As previously noted in `ARCHITECTURE` verification, `PRD.md` §6 tags `FR-24` (Streamlit UI) as `Recommended` while `PRD.md` §15.1 Deliverable 7 mentions "Streamlit UI" under `Mandatory`; this contract layer is UI-agnostic and unaffected. Additionally, `STATE_SCHEMA.md` §2.5 lists `raw_postings` as `list[PostingRecord]` and `normalized_skill_counts` as `list[dict[str, Any]]` (which maps directly to `[m.model_dump() for m in ...]` or `list[NormalizedSkillFrequency]` in Task 27).
 
 ### 6.2 Pending Rules Preserved (Not Invented)
-- Exact `target_posting_count` / pagination cap per query (`PRD` §16.4 & §9.4 22-call budget).
+- Single-page retrieval cap (`D-04` **RESOLVED — User approved, Option A**): default `target_posting_count=50`, maximum `1` page per attempt, no automatic pagination; additional retrieval happens only via bounded broadening. Exact chunk size for `>200`-posting batch processing (`FR-13`) remains open for Task 44.
 - Exact `max_days_old` recency default and `recent_postings_share_pct` window.
-- Exact `country_code` resolution mapping and currency/period normalization rules (`PRD` §16.5–16.6), including whether `predicted` salaries are excluded from primary percentiles or shown separately.
+- Exact `country_code` resolution mapping and remaining compensation calibration rules (`PRD` §16.5–16.6), including whether `predicted` salaries are excluded from primary percentiles or shown separately (`Decision D-01` `PostingRecord.salary_period` 6-period enum is resolved).
 - Quantitative thresholds for `HIGH` / `MEDIUM` / `LOW` confidence (`PRD` §10) and Hiring Outlook calibration (`PRD` §11).
 - Exact broadening strategy sequence (`broadening_strategy` order across max 2 retries, `PRD` §16.3) and `FR-27` structured-output repair retry count.

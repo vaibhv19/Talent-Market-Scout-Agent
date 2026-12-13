@@ -78,7 +78,7 @@ Deterministic normalization classifies every posting's pay period into one of si
 | `"annual"` | Explicitly tagged or parsed as per-year compensation (`yr`, `annual`, `annually`, `pa`, `per annum`, `lpa` after explicit scale parse if applicable). | Yes |
 | `"unknown"` | Pay period omitted by source API, ambiguous, or unparseable. **Mandatory default.** | **No** (excluded from normalized period stats) |
 
-> **Required Pre-Implementation Contract Update (`DATA_CONTRACTS.md` & Task 27):** `docs/DATA_CONTRACTS.md` (§2C `PostingRecord`) currently defines `salary_period` as `Literal["annual", "monthly", "hourly", "unknown"]`, omitting `"daily"` and `"weekly"`. Before implementation begins, `PostingRecord.salary_period` **must** be updated to `Literal["hourly", "daily", "weekly", "monthly", "annual", "unknown"]` in both `docs/DATA_CONTRACTS.md` (when contract revisions are permitted) and the Task 27 Pydantic data-contract implementation. `CompensationStats.salary_period` remains restricted to the normalized comparison period (`Literal["annual", "monthly", "hourly", "unknown"]`). `docs/DATA_CONTRACTS.md` is intentionally not modified during this Task 23 deliverable.
+> **Decision D-01 Alignment (`RESOLVED — User approved`):** Both `docs/DATA_CONTRACTS.md` (§2C `PostingRecord.salary_period`) and `docs/NORMALIZATION_RULES.md` (§2.3) standardize on the canonical six-value enum `Literal["hourly", "daily", "weekly", "monthly", "annual", "unknown"]` (using `"annual"` as the canonical literal, not `"yearly"`). `CompensationStats.salary_period` remains restricted to the normalized comparison period (`Literal["annual", "monthly", "hourly", "unknown"]`). Existing conversion multipliers (`monthly * 12`, `weekly * 52`, `daily * 260`, `hourly * 2080`) remain unchanged.
 
 ---
 
@@ -1093,7 +1093,7 @@ Every value returned by Section 5 functions maps either to an existing documente
 | Function Output / Key | Current Documented Destination | Classification | Future Contract / State Change Required |
 | --- | --- | --- | --- |
 | `normalize_posting_salary()` -> `NormalizedPostingSalary` | Service-internal intermediate input to `aggregate_compensation()` (`warnings` forwarded upward) | Proposed | None (internal helper output). |
-| `aggregate_compensation()["compensation_stats"]` | `AgentState.compensation_stats` (`STATE_SCHEMA.md`) and `TalentMarketBrief.compensation` (`DATA_CONTRACTS.md` `CompensationStats`) | Established | Extend `PostingRecord.salary_period` for `"daily"`/`"weekly"` inputs before ingestion. |
+| `aggregate_compensation()["compensation_stats"]` | `AgentState.compensation_stats` (`STATE_SCHEMA.md`) and `TalentMarketBrief.compensation` (`DATA_CONTRACTS.md` `CompensationStats`) | Established (`D-01` Resolved) | None (`PostingRecord.salary_period` updated in `DATA_CONTRACTS.md` to all six values). |
 | `aggregate_compensation()["verified_signal_bearing_count"]` | `signal_bearing_count` input to `classify_insight_confidence()` (`CONFIDENCE_THRESHOLDS.md` §2B, §5) | Established | None (analytics-to-confidence handoff). |
 | `aggregate_compensation()["warnings"]` | `AgentState.warnings` (`STATE_SCHEMA.md`) and `RunNotes.data_limitations` (`DATA_CONTRACTS.md`) | Established | None. |
 | `aggregate_compensation()["assumptions"]` | `RunNotes.assumptions` (`DATA_CONTRACTS.md`) | Established | None. |
@@ -1131,7 +1131,7 @@ All normalization tests must run offline against static fixtures (`NFR-05`, zero
 | Specification Document | Verified Alignment |
 | --- | --- |
 | `docs/PRD.md` (`FR-14`, `FR-15`, `§5C`, `§5D`, `§16.5`) | Enforces consistent period/currency comparison without fabricated FX, normalized skill merging, and `<= 1` count per posting. |
-| `docs/DATA_CONTRACTS.md` (`PostingRecord`, `CompensationStats`, `NormalizedSkillFrequency`, `TalentMarketBrief.soft_skills`) | Preserves `salary_currency` vs. `inferred_currency`, `salary_is_predicted: bool \| None`, `unknown` period default, `merged_variants`, and optional `soft_skills: list[NormalizedSkillFrequency] = []` (`D-03` Option A resolved). **Remaining pre-implementation contract update (`D-01`):** extend `PostingRecord.salary_period` to include `"daily"` and `"weekly"`. |
+| `docs/DATA_CONTRACTS.md` (`PostingRecord`, `CompensationStats`, `NormalizedSkillFrequency`, `TalentMarketBrief.soft_skills`) | Preserves `salary_currency` vs. `inferred_currency`, `salary_is_predicted: bool \| None`, `unknown` period default, `merged_variants`, `PostingRecord.salary_period` six-value enum (`hourly`, `daily`, `weekly`, `monthly`, `annual`, `unknown` under `D-01` Resolved), and optional `soft_skills: list[NormalizedSkillFrequency] = []` (`D-03` Option A resolved). |
 | `docs/STATE_SCHEMA.md` (`§2.7`, `§2.8`, `§4.2`) | Writes `skill_variant_merges`, `normalized_skill_counts`, separate `normalized_soft_skill_counts` (`D-03` Option A resolved), `skill_extraction_warnings`, and `compensation_stats` with replay-safe `posting_id` deduplication. |
 | `docs/TECH_STACK.md` (§2.1) | Aligns offline validation on the approved static, locally versioned ISO-4217 alphabetic allowlist (`D-02` Resolved) with zero additional currency dependencies and zero external API/FX lookups. |
 | `docs/CONFIDENCE_THRESHOLDS.md` (`§2B`, `§2C`, `§4.5`, `§5`) | Ensures unknown-period salaries stay in `salary_available_count` but are excluded from `verified_signal_bearing_count`, and separates `disclosed`, `predicted`, and `unknown` partitions accurately. |
@@ -1142,7 +1142,7 @@ All normalization tests must run offline against static fixtures (`NFR-05`, zero
 ## 8. Established Decisions vs. Proposed Rules and Unresolved Questions
 
 ### Already Established by Existing Specs
-1. `PostingRecord.salary_period` defaults to `"unknown"` (never `"annual"`).
+1. `PostingRecord.salary_period` supports `Literal["hourly", "daily", "weekly", "monthly", "annual", "unknown"]` (`Decision D-01 — RESOLVED: User approved`; `"annual"` is canonical, not `"yearly"`) and defaults to `"unknown"` (never `"annual"`).
 2. `PostingRecord.salary_is_predicted` is `bool | None` (never silently defaulted to `False`).
 3. Explicit source currency (`salary_currency`) is strictly separated from endpoint-inferred currency (`inferred_currency`).
 4. Missing salaries remain `None` and are never coerced to `0`.
@@ -1159,6 +1159,5 @@ All normalization tests must run offline against static fixtures (`NFR-05`, zero
 
 ### Remaining Unresolved Decisions (`PRD` §16.5 / `DATA_CONTRACTS` §7 / `TECH_STACK` §2)
 1. **Predicted-only compensation authorization:** Predicted salaries remain strictly excluded from primary `median_salary`, `p25_salary`, and `p75_salary` unless stakeholders later authorize a separate or fallback predicted-only directional metric.
-2. **Pre-implementation schema update (`D-01`):** Apply the required addition of `"daily"` and `"weekly"` to `PostingRecord.salary_period` in `DATA_CONTRACTS.md` / Task 27.
-3. **Single-bound salary inclusion:** Confirm whether single-bound salaries (`salary_min` only or `salary_max` only) should enter median/percentile calculations with an assumption note or be restricted to closed ranges only.
-4. **Percentile library choice:** Finalize Python `statistics` / pure-Python linear interpolation vs. `numpy`/`pandas` (`TECH_STACK.md` §2).
+2. **Single-bound salary inclusion:** Confirm whether single-bound salaries (`salary_min` only or `salary_max` only) should enter median/percentile calculations with an assumption note or be restricted to closed ranges only.
+3. **Percentile library choice:** Finalize Python `statistics` / pure-Python linear interpolation vs. `numpy`/`pandas` (`TECH_STACK.md` §2).

@@ -2,6 +2,13 @@
 
 from talent_scout.schemas.clarity import ClarityAssessment
 from talent_scout.schemas.request import HiringRequest, WorkMode
+from talent_scout.schemas.search import (
+    D04_DEFAULT_TARGET_POSTING_COUNT,
+    D04_MAX_PAGES_PER_ATTEMPT,
+    D04_MAX_RESULTS_PER_PAGE,
+    SUPPORTED_ADZUNA_COUNTRY_CODES,
+    SearchPlan,
+)
 from talent_scout.schemas.state import (
     AgentState,
     AnalysisMode,
@@ -49,6 +56,9 @@ __all__ = [
     "CompensationStatsState",
     "ConfidenceFactorsDict",
     "ConfidenceTag",
+    "D04_DEFAULT_TARGET_POSTING_COUNT",
+    "D04_MAX_PAGES_PER_ATTEMPT",
+    "D04_MAX_RESULTS_PER_PAGE",
     "DemandStatsSnapshot",
     "DemandStatsState",
     "ExtractionStatus",
@@ -62,6 +72,8 @@ __all__ = [
     "RawRequestPayload",
     "RunNoteEvent",
     "RunStatus",
+    "SUPPORTED_ADZUNA_COUNTRY_CODES",
+    "SearchPlan",
     "SearchPlanSnapshot",
     "SearchPlanState",
     "SearchQueryLogEntry",

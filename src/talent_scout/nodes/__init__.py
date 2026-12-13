@@ -14,6 +14,12 @@ from talent_scout.nodes.clarity_evaluator import (
     evaluate_request_clarity,
 )
 from talent_scout.nodes.request_intake import request_intake_node
+from talent_scout.nodes.search_planner import (
+    build_deterministic_search_plan,
+    generate_search_plan_with_llm,
+    make_search_planner_node,
+    search_planner_node,
+)
 
 __all__ = [
     "MAX_CLARIFICATION_ROUNDS",
@@ -21,9 +27,13 @@ __all__ = [
     "ClarificationAnswerAssessment",
     "assess_clarification_answer",
     "build_clarification_interrupt_payload",
+    "build_deterministic_search_plan",
     "clarification_node",
     "clarity_evaluator_node",
     "evaluate_request_clarity",
+    "generate_search_plan_with_llm",
+    "make_search_planner_node",
     "normalize_clarification_resume_payload",
     "request_intake_node",
+    "search_planner_node",
 ]

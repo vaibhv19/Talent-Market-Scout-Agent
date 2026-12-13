@@ -347,6 +347,6 @@ def decide_next_retrieval_step(
 
 ### 10.2 Pending Calibration / Open Decisions
 1. **Sufficiency floor (`SUFFICIENCY_MIN_POSTINGS = 10` vs. higher):** Proposed `10` aligns with `CONFIDENCE_THRESHOLDS.md`'s `MEDIUM` floor and the ~22-call Adzuna budget; could be recalibrated after initial live sample runs if higher sample minimums (e.g., `15`–`20`) are desired and quota permits.
-2. **Multi-page fetch depth per attempt:** `SearchPlan.results_per_page=50` with `target_posting_count=50` (`1` call per query) is assumed for quota conservation; fetching multiple pages (`>1` call per attempt) to reach `>= 30` (`HIGH` confidence) or `> 200` (batching) remains a pending pagination policy (`PRD` §16.4).
+2. **Single-page fetch policy per attempt (`Decision D-04 — RESOLVED: User approved, Option A`):** `SearchPlan.target_posting_count=50` and `SearchPlan.results_per_page=50` with a strict maximum of **`1` page per retrieval attempt** and **no automatic pagination**; additional retrieval occurs only through explicitly bounded search broadening (max 2 retries) to protect Adzuna quota (`~22` remaining calls).
 3. **Geographic expansion hierarchy & synonym source:** Exact city -> state/region lookup table vs. Gemini-generated regional parent within `country_code` (`PRD` §16.6), and static vs. LLM-generated title synonyms.
 4. **Essential-constraint extraction from free text:** Deterministic flags vs. LLM extraction from `HiringRequest.additional_requirements` into `EssentialConstraints`.

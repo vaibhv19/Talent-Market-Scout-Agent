@@ -24,6 +24,7 @@ from talent_scout.nodes.clarification import (
 )
 from talent_scout.nodes.clarity_evaluator import clarity_evaluator_node
 from talent_scout.nodes.request_intake import request_intake_node
+from talent_scout.nodes.search_planner import search_planner_node
 from talent_scout.schemas.state import AgentState
 
 WORKFLOW_NODE_NAMES: tuple[str, ...] = (
@@ -57,13 +58,8 @@ _FORBIDDEN_CONFIG_KEYS: frozenset[str] = frozenset(
 
 
 # ---------------------------------------------------------------------------
-# Lightweight Deterministic Stub Nodes (Task 28; intake/clarity/clarify Tasks 30-33)
+# Lightweight Deterministic Stub Nodes (Task 28; Tasks 30-36 nodes wired below)
 # ---------------------------------------------------------------------------
-
-
-def search_planner_stub(state: AgentState) -> dict[str, object]:
-    """Stub for ``search_planner`` (Task 36): marks planning stage without external calls."""
-    return {"current_stage": "search_planner"}
 
 
 def search_approval_stub(state: AgentState) -> dict[str, object]:
@@ -252,7 +248,7 @@ def build_graph() -> StateGraph[AgentState]:
     builder.add_node("request_intake", request_intake_node)
     builder.add_node("clarity_evaluator", clarity_evaluator_node)
     builder.add_node("clarification", clarification_node)
-    builder.add_node("search_planner", search_planner_stub)
+    builder.add_node("search_planner", search_planner_node)
     builder.add_node("search_approval", search_approval_stub)
     builder.add_node("job_fetcher", job_fetcher_stub)
     builder.add_node("post_filter", post_filter_stub)
