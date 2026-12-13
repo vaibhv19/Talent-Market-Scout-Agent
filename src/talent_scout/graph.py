@@ -24,6 +24,7 @@ from talent_scout.nodes.clarification import (
 )
 from talent_scout.nodes.clarity_evaluator import clarity_evaluator_node
 from talent_scout.nodes.job_fetcher import job_fetcher_node, make_job_fetcher_node
+from talent_scout.nodes.post_filter import post_filter_node
 from talent_scout.nodes.request_intake import request_intake_node
 from talent_scout.nodes.search_planner import search_planner_node
 from talent_scout.schemas.state import AgentState
@@ -68,21 +69,6 @@ def search_approval_stub(state: AgentState) -> dict[str, object]:
     updates: dict[str, object] = {"current_stage": "search_approval"}
     if state["plan_approved"] is False:
         updates["run_status"] = "cancelled"
-    return updates
-
-
-def post_filter_stub(state: AgentState) -> dict[str, object]:
-    """Stub for ``post_filter`` (Tasks 41-42): computes routing/batch flags from existing state."""
-    filtered_count = len(state["filtered_postings"])
-    updates: dict[str, object] = {
-        "current_stage": "post_filter",
-        "batch_mode_required": filtered_count > 200,
-    }
-    if state["is_sufficient_postings"]:
-        updates["analysis_mode"] = state["analysis_mode"] or "normal"
-    elif state["retry_count"] >= 2:
-        updates["degraded_mode"] = True
-        updates["analysis_mode"] = "degraded_sparse" if filtered_count > 0 else "degraded_zero"
     return updates
 
 
@@ -259,7 +245,7 @@ def build_graph(
     builder.add_node("search_planner", search_planner_node)
     builder.add_node("search_approval", search_approval_stub)
     builder.add_node("job_fetcher", active_job_fetcher)
-    builder.add_node("post_filter", post_filter_stub)
+    builder.add_node("post_filter", post_filter_node)
     builder.add_node("search_broadener", search_broadener_stub)
     builder.add_node("skill_extractor", skill_extractor_stub)
     builder.add_node("analytics", analytics_stub)
