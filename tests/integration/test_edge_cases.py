@@ -1259,6 +1259,321 @@ def test_task62_graph_handles_api_429_timeout_auth_malformed_and_partial_retry_f
         )
 
 
+# ---------------------------------------------------------------------------
+# Task 63 — LLM Quota Error or Bad Output
+# ---------------------------------------------------------------------------
+
+
+def test_task63_planner_and_job_fetcher_llm_failures_degrade_safely_without_fabricated_brief() -> None:
+    import pytest
+
+    from talent_scout.nodes.search_planner import make_search_planner_node
+    from talent_scout.schemas.state import create_initial_state
+    from talent_scout.services.llm import LLMConfigurationError, create_gemini_chat_model
+
+    secret_key = "AIzaSySecretTask63Key123456"
+
+    @pytest.mark.parametrize("exc", [])
+    def _noop(_exc: Exception) -> None:
+        return None
+
+    for err in (
+        RuntimeError(f"429 RESOURCE_EXHAUSTED quota exceeded api_key={secret_key}"),
+        PermissionError("401 UNAUTHENTICATED"),
+        TimeoutError("Gemini request timed out after 60s"),
+        ConnectionError("503 Service Unavailable"),
+    ):
+        calls = 0
+
+        class _FailingPlannerLLM:
+            def __init__(self, exc: Exception) -> None:
+                self._exc = exc
+
+            def with_structured_output(self, *_a: Any, **_kw: Any) -> Any:
+                exc_to_raise = self._exc
+
+                class _Runner:
+                    def invoke(self, _ctx: Any) -> Any:
+                        nonlocal calls
+                        calls += 1
+                        raise exc_to_raise
+
+                return _Runner()
+
+        planner = make_search_planner_node(structured_llm=_FailingPlannerLLM(err))
+        out = planner(
+            create_initial_state(
+                {
+                    "role": "Data Analyst",
+                    "location": "Bengaluru",
+                    "effective_role": "Data Analyst",
+                    "effective_location": "Bengaluru",
+                    "is_request_clear": True,
+                }
+            )
+        )
+        assert calls == 1  # No infinite retry loop
+        assert out["is_fatal_error"] is True
+        assert out["run_status"] == "failed"
+        assert secret_key not in out["errors"][0]
+
+        # Job fetcher tool-selection model failure also halts graph cleanly with zero brief fabricated.
+        class _FailingFetcherModel:
+            def __init__(self, exc: Exception) -> None:
+                self._exc = exc
+
+            def invoke(self, _msgs: Any) -> Any:
+                raise self._exc
+
+        runner = TalentMarketScoutRunner(
+            bound_model=_FailingFetcherModel(err),
+            adzuna_tool=object(),
+        )
+        res = runner.start_run(
+            thread_id=f"task63-fetcher-{type(err).__name__}",
+            raw_request={"role": "Data Analyst", "location": "Bengaluru"},
+        )
+        assert res.state["is_fatal_error"] is True
+        assert res.state["run_status"] == "failed"
+        assert res.market_brief is None
+        assert secret_key not in " ".join(res.state["errors"])
+
+    with pytest.raises(LLMConfigurationError):
+        create_gemini_chat_model(temperature=-1.0)
+
+
+def test_task63_skill_extraction_and_summary_malformed_quota_partial_failures_and_d12_caps() -> None:
+    import pytest
+
+    from talent_scout.nodes.skill_extractor import extract_batch_skills
+    from talent_scout.services.batching import split_postings_into_batches
+    from talent_scout.services.summary import count_sentences, generate_market_summary
+    from talent_scout.schemas.analytics import CompensationStats, DemandStats, NormalizedSkillFrequency
+
+    # 1. All malformed / unexpected / error conditions in skill extraction degrade cleanly to status='failed'.
+    batch = split_postings_into_batches(
+        [
+            {"posting_id": "ex-1", "title": "Data Analyst", "description": "Python and SQL"},
+            {"posting_id": "ex-2", "title": "Data Analyst", "description": "SQL and Tableau"},
+        ]
+    ).batches[0]
+
+    for bad_llm_output in (
+        RuntimeError("429 Quota exhausted"),
+        PermissionError("403 Forbidden"),
+        TimeoutError("Read timed out"),
+        ConnectionError("503 Service Unavailable"),
+        {"raw": '{"items": [', "parsed": None, "parsing_error": ValueError("truncated JSON")},
+        {"raw": "", "parsed": None, "parsing_error": None},
+        "unexpected plain text string",
+        ["unexpected", "list"],
+        {"wrong_field": 123},  # missing required 'items'
+        {"items": [{"posting_id": 123, "raw_skills": "not-a-list"}]},  # invalid field types
+    ):
+        class _BadExtractorLLM:
+            def __init__(self, output: Any) -> None:
+                self._output = output
+
+            def with_structured_output(self, *_a: Any, **_kw: Any) -> Any:
+                val = self._output
+
+                class _R:
+                    def invoke(self, _msgs: Any) -> Any:
+                        if isinstance(val, Exception):
+                            raise val
+                        return val
+
+                return _R()
+
+        items, warns = extract_batch_skills(batch, structured_llm=_BadExtractorLLM(bad_llm_output))
+        assert [it.posting_id for it in items] == ["ex-1", "ex-2"]
+        assert all(it.extraction_status == "failed" and it.raw_skills == [] for it in items)
+        assert len(warns) >= 1
+
+    # Duplicate + missing + out-of-scope IDs in single batch
+    class _MessyExtractorLLM:
+        def with_structured_output(self, *_a: Any, **_kw: Any) -> Any:
+            class _R:
+                def invoke(self, _msgs: Any) -> dict[str, Any]:
+                    return {
+                        "raw": None,
+                        "parsed": BatchSkillExtraction(
+                            items=[
+                                PostingSkillExtraction(posting_id="ex-1", raw_skills=["Python"], extraction_status="ok"),
+                                PostingSkillExtraction(posting_id="ex-1", raw_skills=["SQL"], extraction_status="ok"),
+                                PostingSkillExtraction(posting_id="ghost-999", raw_skills=["AWS"], extraction_status="ok"),
+                            ]
+                        ),
+                        "parsing_error": None,
+                    }
+
+            return _R()
+
+    messy_items, messy_warns = extract_batch_skills(batch, structured_llm=_MessyExtractorLLM())
+    assert messy_items[0].posting_id == "ex-1"
+    assert messy_items[0].raw_skills == ["Python", "SQL"]
+    assert messy_items[1].posting_id == "ex-2"
+    assert messy_items[1].extraction_status == "failed"
+    assert any("ghost-999" in w for w in messy_warns)
+    assert any("duplicate" in w.lower() for w in messy_warns)
+
+    # 2. End-to-end partial batch failure (>25% failed across 251 postings) enforces D-12 cap and preserves provenance.
+    postings_251 = [
+        {
+            "posting_id": f"llm-{i:03d}",
+            "source": "adzuna",
+            "title": f"Data Analyst #{i}",
+            "company": f"Firm {(i % 20) + 1}",
+            "location_display": "Bengaluru, India",
+            "description": "Python and SQL required.",
+            "description_truncated": False,
+            "salary_min": 900000,
+            "salary_max": 1200000,
+            "salary_is_predicted": False,
+            "salary_currency": "INR",
+            "salary_period": "annual",
+            "redirect_url": f"https://www.adzuna.in/details/llm-{i:03d}",
+            "created_at": "2026-12-12T00:00:00+00:00",
+        }
+        for i in range(1, 252)
+    ]
+
+    class _PartialQuotaSkillLLM:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def with_structured_output(self, *_a: Any, **_kw: Any) -> Any:
+            parent = self
+
+            class _R:
+                def invoke(self, messages: list[Any]) -> dict[str, Any]:
+                    parent.calls += 1
+                    if parent.calls in (2, 4):  # 100/251 (~39.8% > 25%) fail quota
+                        raise RuntimeError("429 Quota exceeded on batch")
+                    rows = json.loads(messages[1].content.split(":\n", 1)[1])
+                    return {
+                        "raw": None,
+                        "parsed": BatchSkillExtraction(
+                            items=[
+                                PostingSkillExtraction(
+                                    posting_id=r["posting_id"],
+                                    raw_skills=["Python", "SQL"],
+                                    extraction_status="ok",
+                                )
+                                for r in rows
+                            ]
+                        ),
+                        "parsing_error": None,
+                    }
+
+            return _R()
+
+    partial_skill_llm = _PartialQuotaSkillLLM()
+
+    class _BadSummaryLLM:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def with_structured_output(self, *_a: Any, **_kw: Any) -> Any:
+            parent = self
+
+            class _R:
+                def invoke(self, _msgs: Any) -> Any:
+                    parent.calls += 1
+                    return {"raw": "Only 1 sentence.", "parsed": MarketSummaryOutput(summary="Only one short line."), "parsing_error": None}
+
+            return _R()
+
+    bad_summary_llm = _BadSummaryLLM()
+
+    runner = TalentMarketScoutRunner(
+        job_fetcher=lambda _s: {
+            "current_stage": "job_fetcher",
+            "api_total_count": 251,
+            "api_requests_made": 1,
+            "raw_retrieval_batches": {"r0_llm": postings_251},
+        },
+        skill_extractor_llm=partial_skill_llm,
+        brief_generator_llm=bad_summary_llm,
+    )
+    res_partial = runner.start_run(
+        thread_id="task63-partial-batch-and-summary-fallback",
+        raw_request={"role": "Data Analyst", "location": "Bengaluru", "currency": "INR"},
+    )
+    assert partial_skill_llm.calls == 6  # Exactly 1 invocation per batch, no retry storm
+    assert bad_summary_llm.calls == 1
+    assert res_partial.market_brief is not None
+    brief = res_partial.market_brief
+    # Failed extraction batches (>25%) prevent HIGH skills confidence -> caps overall below HIGH.
+    skill_insight = [ins for ins in brief.insights if "technical skills" in ins.finding.lower()][0]
+    assert skill_insight.confidence != "HIGH"
+    assert brief.overall_confidence != "HIGH"
+    assert 2 <= count_sentences(brief.summary) <= 3
+    assert any("429 quota exceeded" in lim.lower() for lim in brief.run_notes.data_limitations)
+    assert any("expected 2-3" in lim.lower() for lim in brief.run_notes.data_limitations)
+    assert_brief_evidence_integrity(brief, res_partial.state["filtered_postings"], verified_disclosed_salary_count=251)
+
+    # 3. 100% failed extraction caps skills confidence LOW & produces [] skills_to_emphasize (never fabricated).
+    res_all_fail = TalentMarketScoutRunner(
+        job_fetcher=lambda _s: {
+            "current_stage": "job_fetcher",
+            "api_total_count": 12,
+            "api_requests_made": 1,
+            "raw_retrieval_batches": {"r0_fail_all": postings_251[:12]},
+        },
+        skill_extractor_llm=type(
+            "_AllFailLLM",
+            (),
+            {
+                "with_structured_output": lambda self, *_a, **_kw: type(
+                    "_R", (), {"invoke": lambda _s, _m: (_ for _ in ()).throw(RuntimeError("429 Quota exhausted"))}
+                )()
+            },
+        )(),
+        brief_generator_llm=bad_summary_llm,
+    ).start_run(
+        thread_id="task63-all-skill-fail",
+        raw_request={"role": "Data Analyst", "location": "Bengaluru", "currency": "INR"},
+    )
+    assert res_all_fail.market_brief is not None
+    assert res_all_fail.market_brief.skills == []
+    assert res_all_fail.market_brief.recommendations.skills_to_emphasize == []
+    assert res_all_fail.market_brief.overall_confidence == "MEDIUM"  # 1 LOW core dimension (skills) caps HIGH->MEDIUM
+    assert any("429 quota exhausted" in lim.lower() for lim in res_all_fail.market_brief.run_notes.data_limitations)
+
+    # 4. Summary word-boundary check allows legitimate words like "Finance" while rejecting bare "NaN"/"null".
+    finance_ok = generate_market_summary(
+        role="Finance Analyst",
+        location="Bengaluru",
+        analysis_mode="normal",
+        overall_confidence="MEDIUM",
+        hiring_outlook="COMPETITIVE",
+        demand=DemandStats(analysed_postings_count=12),
+        compensation=CompensationStats(total_postings_analysed=12, salary_period="unknown", salary_basis_note="None"),
+        skills=[NormalizedSkillFrequency(skill_name="SQL", posting_count=10, posting_share_pct=83.33)],
+        structured_llm=lambda _m: MarketSummaryOutput(
+            summary="Hiring for Finance Analyst roles in Bengaluru covers 12 unique postings. SQL appears frequently while pay data remains incomplete."
+        ),
+    )
+    assert finance_ok.used_fallback is False
+
+    nan_rejected = generate_market_summary(
+        role="Data Analyst",
+        location="Bengaluru",
+        analysis_mode="normal",
+        overall_confidence="MEDIUM",
+        hiring_outlook="COMPETITIVE",
+        demand=DemandStats(analysed_postings_count=12),
+        compensation=CompensationStats(total_postings_analysed=12, salary_period="unknown", salary_basis_note="None"),
+        skills=[],
+        structured_llm=lambda _m: MarketSummaryOutput(
+            summary="Median salary is NaN across 12 postings in Bengaluru. Insufficient evidence remains available."
+        ),
+    )
+    assert nan_rejected.used_fallback is True
+
+
+
 
 
 

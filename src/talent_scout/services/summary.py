@@ -226,7 +226,7 @@ def generate_market_summary(
             ],
         )
 
-    if "nan" in candidate_text.lower() or "null" in candidate_text.lower():
+    if re.search(r"\b(?:nan|null)\b", candidate_text, flags=re.IGNORECASE):
         return SummaryGenerationResult(
             summary=fallback_summary,
             used_fallback=True,
