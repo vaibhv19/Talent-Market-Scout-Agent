@@ -374,6 +374,9 @@ def test_failed_and_cancelled_runs_do_not_overwrite_stored_preferences() -> None
         initial_overrides={"plan_approval_enabled": True},
     )
     assert paused.interrupted is True
+    assert store.get(build_user_preference_namespace("csm_alice"), PREFERENCE_RECORD_KEY).value == {
+        "currency": "INR"
+    }
     cancelled = runner.resume_run(
         thread_id="thread-cancel-1",
         user_id="csm_alice",
@@ -652,4 +655,48 @@ def test_two_streamlit_sessions_via_build_default_runner_isolate_stores_and_reca
     assert any(
         "[user_preference] Applied stored preferences: currency=INR." in a
         for a in second_brief_a.run_notes.assumptions
+    )
+
+
+def test_hitl_resumed_run_saves_preference_only_on_completion_and_recalls_in_new_thread() -> None:
+    store = create_preference_store()
+    runner = _build_offline_runner(store=store, postings_currency="USD")
+
+    # Thread 1 supplies INR with search-plan approval enabled -> pauses before completion.
+    paused = runner.start_run(
+        thread_id="thread-hitl-1",
+        user_id="csm_alice",
+        raw_request={"role": "Data Analyst", "location": "Bengaluru", "currency": "INR"},
+        initial_overrides={"plan_approval_enabled": True},
+    )
+    assert paused.interrupted is True
+    assert paused.interrupt_payload["interrupt_type"] == "search_plan_approval"
+    assert store.get(build_user_preference_namespace("csm_alice"), PREFERENCE_RECORD_KEY) is None
+
+    # Resuming Thread 1 through HITL to completion saves INR into Store.
+    completed = runner.resume_run(
+        thread_id="thread-hitl-1",
+        user_id="csm_alice",
+        resume_payload={"approved": True},
+    )
+    assert completed.interrupted is False
+    assert completed.state["run_status"] == "completed"
+    assert completed.market_brief is not None
+    stored = store.get(build_user_preference_namespace("csm_alice"), PREFERENCE_RECORD_KEY)
+    assert stored is not None and stored.value == {"currency": "INR"}
+
+    # Thread 2 uses a new thread_id, same user_id, and omits currency -> recalls INR over USD postings.
+    res2 = runner.start_run(
+        thread_id="thread-hitl-2",
+        user_id="csm_alice",
+        raw_request={"role": "Python Developer", "location": "Bengaluru"},
+    )
+    assert res2.interrupted is False
+    assert res2.market_brief is not None
+    assert res2.state["currency"] == "INR"
+    assert res2.state["applied_preferences"] == {"currency": "INR"}
+    assert res2.market_brief.compensation.reporting_currency == "INR"
+    assert any(
+        "[user_preference] Applied stored preferences: currency=INR." in a
+        for a in res2.market_brief.run_notes.assumptions
     )
