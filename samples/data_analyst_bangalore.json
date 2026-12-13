@@ -1,0 +1,1264 @@
+{
+  "role": "Data Analyst",
+  "location": "Bangalore",
+  "generated_at": "2026-12-13T14:55:48.809984Z",
+  "analysis_mode": "normal",
+  "overall_confidence": "LOW",
+  "summary": "Based on an analysis of 44 postings out of 634 total listings, the hiring outlook for Data Analyst roles in Bangalore is competitive with low overall confidence. Top required technical skills include SQL, Python, and Automation. Employer-disclosed compensation data was available for 18 of the analysed postings.",
+  "demand_and_volume": {
+    "api_total_count": 634,
+    "raw_retrieved_count": 50,
+    "duplicates_removed_count": 6,
+    "irrelevant_removed_count": 0,
+    "analysed_postings_count": 44,
+    "oldest_posting_at": "2019-06-05T21:12:09Z",
+    "newest_posting_at": "2026-12-13T12:48:43Z",
+    "recent_postings_share_pct": 22.73,
+    "top_employers": [
+      {
+        "employer": "Amagi Media Labs",
+        "posting_count": 1,
+        "share_pct": 2.27
+      },
+      {
+        "employer": "Amazon",
+        "posting_count": 1,
+        "share_pct": 2.27
+      },
+      {
+        "employer": "Amicus India",
+        "posting_count": 1,
+        "share_pct": 2.27
+      },
+      {
+        "employer": "Amicus Therapeutics",
+        "posting_count": 1,
+        "share_pct": 2.27
+      },
+      {
+        "employer": "ascendion",
+        "posting_count": 1,
+        "share_pct": 2.27
+      },
+      {
+        "employer": "Awign",
+        "posting_count": 1,
+        "share_pct": 2.27
+      },
+      {
+        "employer": "BitClass",
+        "posting_count": 1,
+        "share_pct": 2.27
+      },
+      {
+        "employer": "CIEL HR Services",
+        "posting_count": 1,
+        "share_pct": 2.27
+      },
+      {
+        "employer": "Cisco",
+        "posting_count": 1,
+        "share_pct": 2.27
+      },
+      {
+        "employer": "Cytiva Life Science",
+        "posting_count": 1,
+        "share_pct": 2.27
+      }
+    ],
+    "missing_company_count": 0
+  },
+  "compensation": {
+    "reporting_currency": null,
+    "salary_period": "unknown",
+    "total_postings_analysed": 44,
+    "salary_available_count": 18,
+    "disclosed_salary_count": 18,
+    "predicted_salary_count": 0,
+    "unknown_classification_salary_count": 0,
+    "unknown_period_excluded_count": 18,
+    "disclosure_pct": 40.91,
+    "predicted_share_pct": 0.0,
+    "median_salary": null,
+    "p25_salary": null,
+    "p75_salary": null,
+    "salary_basis_note": "No verified closed-range employer-disclosed salaries with known period for primary median/IQR (single_bound_excluded=0, predicted=0, unknown_classification=0, unknown_period_excluded=18, currency_mismatch_excluded=0)."
+  },
+  "skills": [
+    {
+      "skill_name": "SQL",
+      "merged_variants": [
+        "SQL"
+      ],
+      "posting_count": 12,
+      "posting_share_pct": 27.27
+    },
+    {
+      "skill_name": "Python",
+      "merged_variants": [
+        "Python"
+      ],
+      "posting_count": 7,
+      "posting_share_pct": 15.91
+    },
+    {
+      "skill_name": "Automation",
+      "merged_variants": [
+        "Automation"
+      ],
+      "posting_count": 4,
+      "posting_share_pct": 9.09
+    },
+    {
+      "skill_name": "Business Intelligence",
+      "merged_variants": [
+        "Business Intelligence"
+      ],
+      "posting_count": 4,
+      "posting_share_pct": 9.09
+    },
+    {
+      "skill_name": "Data Analysis",
+      "merged_variants": [
+        "Data Analysis"
+      ],
+      "posting_count": 4,
+      "posting_share_pct": 9.09
+    },
+    {
+      "skill_name": "Data Validation",
+      "merged_variants": [
+        "Data Validation"
+      ],
+      "posting_count": 4,
+      "posting_share_pct": 9.09
+    },
+    {
+      "skill_name": "Data Analytics",
+      "merged_variants": [
+        "Data Analytics"
+      ],
+      "posting_count": 3,
+      "posting_share_pct": 6.82
+    },
+    {
+      "skill_name": "Microsoft Excel",
+      "merged_variants": [
+        "Excel",
+        "Microsoft Excel"
+      ],
+      "posting_count": 3,
+      "posting_share_pct": 6.82
+    },
+    {
+      "skill_name": "Power BI",
+      "merged_variants": [
+        "Power BI"
+      ],
+      "posting_count": 3,
+      "posting_share_pct": 6.82
+    },
+    {
+      "skill_name": "Alteryx",
+      "merged_variants": [
+        "Alteryx"
+      ],
+      "posting_count": 2,
+      "posting_share_pct": 4.55
+    },
+    {
+      "skill_name": "Artificial Intelligence",
+      "merged_variants": [
+        "AI"
+      ],
+      "posting_count": 2,
+      "posting_share_pct": 4.55
+    },
+    {
+      "skill_name": "Data Modeling",
+      "merged_variants": [
+        "Data Modeling"
+      ],
+      "posting_count": 2,
+      "posting_share_pct": 4.55
+    },
+    {
+      "skill_name": "Data Visualization",
+      "merged_variants": [
+        "Data Visualization"
+      ],
+      "posting_count": 2,
+      "posting_share_pct": 4.55
+    },
+    {
+      "skill_name": "Hadoop",
+      "merged_variants": [
+        "Hadoop"
+      ],
+      "posting_count": 2,
+      "posting_share_pct": 4.55
+    },
+    {
+      "skill_name": "Hive",
+      "merged_variants": [
+        "Hive"
+      ],
+      "posting_count": 2,
+      "posting_share_pct": 4.55
+    },
+    {
+      "skill_name": "Marketing",
+      "merged_variants": [
+        "Marketing"
+      ],
+      "posting_count": 2,
+      "posting_share_pct": 4.55
+    },
+    {
+      "skill_name": "R",
+      "merged_variants": [
+        "R"
+      ],
+      "posting_count": 2,
+      "posting_share_pct": 4.55
+    },
+    {
+      "skill_name": "SAS",
+      "merged_variants": [
+        "SAS"
+      ],
+      "posting_count": 2,
+      "posting_share_pct": 4.55
+    },
+    {
+      "skill_name": "Advanced Analytics",
+      "merged_variants": [
+        "Advanced Analytics"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Advanced Excel",
+      "merged_variants": [
+        "Advanced Excel"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Analysis",
+      "merged_variants": [
+        "Analysis"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Analytical Dashboards",
+      "merged_variants": [
+        "Analytical Dashboards"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Analytical Data Mining",
+      "merged_variants": [
+        "Analytical Data Mining"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Analytical Pipelines",
+      "merged_variants": [
+        "Analytical Pipelines"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Automated Solutions",
+      "merged_variants": [
+        "Automated Solutions"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Automation Skills",
+      "merged_variants": [
+        "Automation Skills"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Automation Support",
+      "merged_variants": [
+        "Automation Support"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "BI Solutions",
+      "merged_variants": [
+        "BI Solutions"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Big Data",
+      "merged_variants": [
+        "Big Data"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Big Data Technologies",
+      "merged_variants": [
+        "Big Data Technologies"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Big Query",
+      "merged_variants": [
+        "Big Query"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "BigQuery",
+      "merged_variants": [
+        "BigQuery"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Business Acumen",
+      "merged_variants": [
+        "Business Acumen"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Business Storytelling",
+      "merged_variants": [
+        "Business Storytelling"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Client Analytics",
+      "merged_variants": [
+        "Client Analytics"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Cloud-Based Data Platforms",
+      "merged_variants": [
+        "Cloud-Based Data Platforms"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Cloud-based SaaS Inventory",
+      "merged_variants": [
+        "Cloud-based SaaS Inventory"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Credit Risk",
+      "merged_variants": [
+        "Credit Risk"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Critical Thinking",
+      "merged_variants": [
+        "Critical Thinking"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Dashboard Creation",
+      "merged_variants": [
+        "Dashboard Creation"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Cleaning",
+      "merged_variants": [
+        "Data Cleaning"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Collection",
+      "merged_variants": [
+        "Data Collection"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Engineering",
+      "merged_variants": [
+        "Data Engineering"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Experience Design",
+      "merged_variants": [
+        "Data Experience Design"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Extraction",
+      "merged_variants": [
+        "Data Extraction"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Gathering",
+      "merged_variants": [
+        "Data Gathering"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Governance",
+      "merged_variants": [
+        "Data Governance"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Handling",
+      "merged_variants": [
+        "Data Handling"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Infrastructure Design",
+      "merged_variants": [
+        "Data Infrastructure Design"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Interpretation",
+      "merged_variants": [
+        "Data Interpretation"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Mining",
+      "merged_variants": [
+        "Data Mining"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Operations",
+      "merged_variants": [
+        "Data Operations"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Preparation",
+      "merged_variants": [
+        "Data Preparation"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Quality",
+      "merged_variants": [
+        "Data Quality"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Reporting & Analytics",
+      "merged_variants": [
+        "Data Reporting & Analytics"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Roll-Up",
+      "merged_variants": [
+        "Data Roll-Up"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Science",
+      "merged_variants": [
+        "Data Science"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Security",
+      "merged_variants": [
+        "Data Security"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Systems",
+      "merged_variants": [
+        "Data Systems"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Transformation",
+      "merged_variants": [
+        "Data Transformation"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Data Workflow Construction",
+      "merged_variants": [
+        "Data Workflow Construction"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Database Development",
+      "merged_variants": [
+        "Database Development"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Database Maintenance",
+      "merged_variants": [
+        "Database Maintenance"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Database Matching Rules",
+      "merged_variants": [
+        "Database Matching Rules"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Datamarts Design",
+      "merged_variants": [
+        "Datamarts Design"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "DAX",
+      "merged_variants": [
+        "DAX"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Deep-Dive Analysis",
+      "merged_variants": [
+        "Deep-Dive Analysis"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Digital Analytics",
+      "merged_variants": [
+        "Digital Analytics"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Digital Wealth Management",
+      "merged_variants": [
+        "Digital Wealth Management"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Drill",
+      "merged_variants": [
+        "Drill"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "E-commerce",
+      "merged_variants": [
+        "E-commerce"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "ELT",
+      "merged_variants": [
+        "ELT"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "ERP",
+      "merged_variants": [
+        "ERP"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "ETL",
+      "merged_variants": [
+        "ETL"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Finance",
+      "merged_variants": [
+        "Finance"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Geospatial Data Visualization",
+      "merged_variants": [
+        "Geospatial Data Visualization"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Google Apps Script",
+      "merged_variants": [
+        "Google Apps Script"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Google Sheets",
+      "merged_variants": [
+        "Google Sheets"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Independent Problem-Solving",
+      "merged_variants": [
+        "Independent Problem-Solving"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Informatica Multidomain MDM 10.4",
+      "merged_variants": [
+        "Informatica Multidomain MDM 10.4"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Infrastructure Management",
+      "merged_variants": [
+        "Infrastructure Management"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "LIMS",
+      "merged_variants": [
+        "LIMS"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Machine Learning",
+      "merged_variants": [
+        "ML"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Market Research",
+      "merged_variants": [
+        "Market Research"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Master Data Management",
+      "merged_variants": [
+        "Master Data Management"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Merchandising",
+      "merged_variants": [
+        "Merchandising"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Metadata Management",
+      "merged_variants": [
+        "Metadata Management"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "MS-Excel",
+      "merged_variants": [
+        "MS-Excel"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "NumPy",
+      "merged_variants": [
+        "NumPy"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Omni-Channel Solution",
+      "merged_variants": [
+        "Omni-Channel Solution"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Pandas",
+      "merged_variants": [
+        "Pandas"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Payments",
+      "merged_variants": [
+        "Payments"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "PL/SQL",
+      "merged_variants": [
+        "PL/SQL"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "PostgreSQL",
+      "merged_variants": [
+        "Postgres"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Power Query",
+      "merged_variants": [
+        "Power Query"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Power System Datasets",
+      "merged_variants": [
+        "Power System Datasets"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Problem Formulation",
+      "merged_variants": [
+        "Problem Formulation"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Product Operations",
+      "merged_variants": [
+        "Product Operations"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "PySpark",
+      "merged_variants": [
+        "PySpark"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Querying Logic",
+      "merged_variants": [
+        "Querying Logic"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "RDBMS",
+      "merged_variants": [
+        "RDBMS"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Redpoint",
+      "merged_variants": [
+        "Redpoint"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Redpoint Research",
+      "merged_variants": [
+        "Redpoint Research"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Regulatory Reporting",
+      "merged_variants": [
+        "Regulatory Reporting"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Relational Database Design",
+      "merged_variants": [
+        "Relational Database Design"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Reporting",
+      "merged_variants": [
+        "Reporting"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Risk Analytics",
+      "merged_variants": [
+        "Risk Analytics"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "SAA",
+      "merged_variants": [
+        "SAA"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Scripting",
+      "merged_variants": [
+        "Scripting"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Social E-Commerce",
+      "merged_variants": [
+        "Social E-Commerce"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Software Engineering",
+      "merged_variants": [
+        "Software Engineering"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Software Product Engineering",
+      "merged_variants": [
+        "Software Product Engineering"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Spark",
+      "merged_variants": [
+        "Spark"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "SQL Server",
+      "merged_variants": [
+        "SQL Server"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "SQL Tools",
+      "merged_variants": [
+        "SQL Tools"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Stakeholder & Client Communication",
+      "merged_variants": [
+        "Stakeholder & Client Communication"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Stakeholder Management",
+      "merged_variants": [
+        "Stakeholder Management"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Stakeholder Requirement Gathering",
+      "merged_variants": [
+        "Stakeholder Requirement Gathering"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Statistical Analysis",
+      "merged_variants": [
+        "Statistical Analysis"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Statistics",
+      "merged_variants": [
+        "Statistics"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Store Operations",
+      "merged_variants": [
+        "Store Operations"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Supply Chain and Logistics",
+      "merged_variants": [
+        "Supply Chain and Logistics"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Tableau",
+      "merged_variants": [
+        "Tableau"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Technical Architecture",
+      "merged_variants": [
+        "Technical Architecture"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Technical Writing",
+      "merged_variants": [
+        "Technical Writing"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "UPI",
+      "merged_variants": [
+        "UPI"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "UX",
+      "merged_variants": [
+        "UX"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Version Control",
+      "merged_variants": [
+        "Version Control"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Warehouse Management",
+      "merged_variants": [
+        "Warehouse Management"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    },
+    {
+      "skill_name": "Web Analytics",
+      "merged_variants": [
+        "Web Analytics"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    }
+  ],
+  "soft_skills": [
+    {
+      "skill_name": "Problem Solving",
+      "merged_variants": [
+        "Problem Solving",
+        "Problem-Solving"
+      ],
+      "posting_count": 4,
+      "posting_share_pct": 9.09
+    },
+    {
+      "skill_name": "Communication",
+      "merged_variants": [
+        "Communication",
+        "Communication Skills"
+      ],
+      "posting_count": 2,
+      "posting_share_pct": 4.55
+    },
+    {
+      "skill_name": "Analytical Skills",
+      "merged_variants": [
+        "Analytical Skills"
+      ],
+      "posting_count": 1,
+      "posting_share_pct": 2.27
+    }
+  ],
+  "insights": [
+    {
+      "finding": "Active demand across 44 unique postings includes 10 tracked hiring employers, led by Amagi Media Labs (1 postings, 2.3% share).",
+      "confidence": "MEDIUM",
+      "supporting_postings_count": 44,
+      "evidence_references": [
+        {
+          "posting_id": "2830210357",
+          "title": "Data Analyst",
+          "company": "Amagi Media Labs",
+          "redirect_url": "https://www.adzuna.in/details/2830210357?utm_medium=api&utm_source=1d7c2616"
+        }
+      ]
+    },
+    {
+      "finding": "18 posting(s) disclose numeric pay, but missing pay periods or open-ended single bounds prevent verified median/IQR benchmarking.",
+      "confidence": "LOW",
+      "supporting_postings_count": 18,
+      "evidence_references": [
+        {
+          "posting_id": "5955041425",
+          "title": "Data Analyst",
+          "company": "Rentomojo",
+          "redirect_url": "https://www.adzuna.in/details/5955041425?utm_medium=api&utm_source=1d7c2616"
+        },
+        {
+          "posting_id": "5918133861",
+          "title": "Data Analyst",
+          "company": "GreedyGame",
+          "redirect_url": "https://www.adzuna.in/details/5918133861?utm_medium=api&utm_source=1d7c2616"
+        },
+        {
+          "posting_id": "1712428599",
+          "title": "Data Analyst",
+          "company": "Namaste Credit",
+          "redirect_url": "https://www.adzuna.in/details/1712428599?utm_medium=api&utm_source=1d7c2616"
+        }
+      ]
+    },
+    {
+      "finding": "Top normalized technical skills across analysed descriptions include SQL (12/44), Python (7/44), Automation (4/44).",
+      "confidence": "LOW",
+      "supporting_postings_count": 12,
+      "evidence_references": [
+        {
+          "posting_id": "5955041425",
+          "title": "Data Analyst",
+          "company": "Rentomojo",
+          "redirect_url": "https://www.adzuna.in/details/5955041425?utm_medium=api&utm_source=1d7c2616"
+        },
+        {
+          "posting_id": "5983734064",
+          "title": "Data Analyst",
+          "company": "Smiths Detection",
+          "redirect_url": "https://www.adzuna.in/details/5983734064?utm_medium=api&utm_source=1d7c2616"
+        },
+        {
+          "posting_id": "4715697356",
+          "title": "Data analyst",
+          "company": "Sadup Softech",
+          "redirect_url": "https://www.adzuna.in/details/4715697356?utm_medium=api&utm_source=1d7c2616"
+        }
+      ]
+    }
+  ],
+  "recommendations": {
+    "suggested_job_title": "Data Analyst",
+    "recommended_salary_band": "Insufficient disclosed salary data",
+    "skills_to_emphasize": [
+      "SQL",
+      "Python",
+      "Automation",
+      "Business Intelligence",
+      "Data Analysis"
+    ]
+  },
+  "hiring_outlook": "COMPETITIVE",
+  "hiring_outlook_justification": "Directional assessment (LOW confidence): Observed employer demand (high employer competition) across 44 postings (with insufficient verified disclosed pay) makes clear positioning and competitive job-ad quality important.",
+  "run_notes": {
+    "questions_asked": [],
+    "user_answers": {},
+    "postings_analysed_summary": "API total count: 634; fetched: 50; duplicates removed: 6; irrelevant removed: 0; analysed: 44.",
+    "search_expansions": [
+      {
+        "attempt": 0,
+        "query": "data analyst",
+        "location_filter": "Bangalore",
+        "strategy": null,
+        "reason": null,
+        "results_returned": 50
+      }
+    ],
+    "assumptions": [
+      "[search_planner] Resolved Adzuna country endpoint: country='in'."
+    ],
+    "data_limitations": [
+      "4344578568: Excluded invalid salary bound (non_positive_salary).",
+      "2572832371: Excluded invalid salary bound (non_positive_salary).",
+      "2635526340: Excluded invalid salary bound (non_positive_salary).",
+      "2177266370: Excluded invalid salary bound (non_positive_salary).",
+      "2653476396: Excluded invalid salary bound (non_positive_salary).",
+      "Severe description snippet truncation (93.2% >= 90.0%); skill insights are capped at LOW confidence under D-12.",
+      "Compensation scope & exclusions (40.9% disclosed, 0.0% predicted): No verified closed-range employer-disclosed salaries with known period for primary median/IQR (single_bound_excluded=0, predicted=0, unknown_classification=0, unknown_period_excluded=18, currency_mismatch_excluded=0)."
+    ],
+    "data_source_attribution": "Job posting data sourced from the Adzuna Jobs API (with redirect_url references preserved)."
+  }
+}
