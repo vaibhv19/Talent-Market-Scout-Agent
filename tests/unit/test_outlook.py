@@ -161,3 +161,117 @@ def test_degraded_zero_defaults_to_competitive_with_insufficient_evidence_reason
     assert "\n" not in just
     assert "Zero relevant postings" in just
     assert "LOW confidence" in just
+
+
+def test_task64_outlook_route3_combined_routes_boundaries_and_assess_helper() -> None:
+    from talent_scout.schemas.analytics import (
+        CompensationStats,
+        DemandStats,
+        EmployerCount,
+        NormalizedSkillFrequency,
+    )
+    from talent_scout.schemas.brief import ConfidenceFactors
+    from talent_scout.services.confidence import ConfidenceAssessmentBundle
+    from talent_scout.services.outlook import assess_hiring_outlook
+
+    # Route 3: high skill specialization + verified premium_or_wide pay under moderate demand -> HARD TO FILL
+    spec_pay = _derive(
+        analysed_postings_count=18,
+        recent_postings_share_pct=55.0,  # moderate demand
+        overall_confidence="LOW",
+        technical_skill_shares_pct=[35.0, 25.0],
+        p25_salary=400000.0,
+        median_salary=1000000.0,
+        p75_salary=1700000.0,  # IQR/median = 1.30 > 1.00
+        verified_disclosed_salary_count=8,
+    )
+    assert spec_pay.demand_pressure == "moderate"
+    assert classify_hiring_outlook(spec_pay) == "HARD TO FILL"
+    just_r3 = build_outlook_justification("HARD TO FILL", spec_pay, 18)
+    assert just_r3.startswith("Directional assessment (LOW confidence): ")
+    assert "specialized skill requirements" in just_r3
+    assert "wide verified disclosed pay dispersion" in just_r3
+
+    # Combined spec_plus_demand + spec_plus_pay route
+    combined = _derive(
+        analysed_postings_count=35,
+        recent_postings_share_pct=80.0,
+        technical_skill_shares_pct=[35.0, 25.0],
+        p25_salary=400000.0,
+        median_salary=1000000.0,
+        p75_salary=1700000.0,
+        verified_disclosed_salary_count=12,
+    )
+    assert classify_hiring_outlook(combined) == "HARD TO FILL"
+    just_comb = build_outlook_justification("HARD TO FILL", combined, 35)
+    assert "specialized skill demand, elevated hiring volume/recency, and wide verified disclosed pay dispersion" in just_comb
+
+    # degraded_sparse forces COMPETITIVE even with benign signals
+    sparse_sig = _derive(
+        analysis_mode="degraded_sparse",
+        overall_confidence="LOW",
+        analysed_postings_count=5,
+        recent_postings_share_pct=10.0,
+        identifiable_employers_count=1,
+        top_employer_share_pct=100.0,
+        technical_skill_shares_pct=[10.0],
+    )
+    assert classify_hiring_outlook(sparse_sig) == "COMPETITIVE"
+    assert build_outlook_justification("COMPETITIVE", sparse_sig, 5).startswith(
+        "Directional assessment (LOW confidence): "
+    )
+
+    # Employer competition exact boundaries: <=20.0 (high), 20.1..40.0 (moderate), >40.0 (low)
+    assert _derive(identifiable_employers_count=5, top_employer_share_pct=20.0).employer_competition == "high"
+    assert _derive(identifiable_employers_count=5, top_employer_share_pct=20.1).employer_competition == "moderate"
+    assert _derive(identifiable_employers_count=3, top_employer_share_pct=40.0).employer_competition == "moderate"
+    assert _derive(identifiable_employers_count=3, top_employer_share_pct=40.1).employer_competition == "low"
+
+    # assess_hiring_outlook integration helper
+    assessment = assess_hiring_outlook(
+        analysis_mode="normal",
+        overall_confidence="MEDIUM",
+        demand=DemandStats(
+            analysed_postings_count=35,
+            recent_postings_share_pct=20.0,
+            top_employers=[
+                EmployerCount(employer="Major Employer", posting_count=20, share_pct=57.14),
+                EmployerCount(employer="Co 2", posting_count=4, share_pct=11.43),
+                EmployerCount(employer="Co 3", posting_count=4, share_pct=11.43),
+                EmployerCount(employer="Co 4", posting_count=4, share_pct=11.43),
+                EmployerCount(employer="Co 5", posting_count=3, share_pct=8.57),
+            ],
+        ),
+        compensation=CompensationStats(
+            reporting_currency="INR",
+            salary_period="annual",
+            total_postings_analysed=35,
+            salary_available_count=15,
+            disclosed_salary_count=15,
+            p25_salary=850000.0,
+            median_salary=1000000.0,
+            p75_salary=1150000.0,
+            salary_basis_note="Disclosed annual INR",
+        ),
+        skills=[NormalizedSkillFrequency(skill_name="SQL", posting_count=5, posting_share_pct=14.29)],
+        confidence_bundle=ConfidenceAssessmentBundle(
+            confidence_factors=ConfidenceFactors(
+                evidence_quantity=35,
+                salary_disclosure_pct=42.86,
+                description_truncated_pct=0.0,
+                consistency_note="Standard",
+                recommended_baseline_confidence="MEDIUM",
+            ),
+            overall_confidence="MEDIUM",
+            demand_confidence="MEDIUM",
+            compensation_confidence="MEDIUM",
+            skills_confidence="LOW",
+            usable_skill_postings_count=35,
+            verified_disclosed_salary_count=15,
+            employer_identifiable_count=35,
+            dated_postings_count=35,
+        ),
+    )
+    assert assessment.hiring_outlook == "FAVOURABLE"
+    assert "Observed sample metrics across 35 postings" in assessment.hiring_outlook_justification
+

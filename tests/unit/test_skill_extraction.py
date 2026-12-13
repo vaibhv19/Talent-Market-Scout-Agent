@@ -14,7 +14,7 @@ from talent_scout.schemas.state import create_initial_state
 from talent_scout.services.batching import split_postings_into_batches
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-GEMINI_STRUCTURED_FIXTURE = PROJECT_ROOT / ".cache" / "gemini" / "structured_output.json"
+GEMINI_STRUCTURED_FIXTURE = PROJECT_ROOT / "tests" / "fixtures" / "gemini" / "structured_output.json"
 
 
 class _FakeRunnable:

@@ -10,17 +10,12 @@ Aligned with ``docs/STATE_SCHEMA.md`` §3.6 & §4.2 and ``docs/SEARCH_SUFFICIENC
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 from talent_scout.schemas.state import AgentState, RunNoteEvent
 from talent_scout.services.batching import requires_batching, split_postings_into_batches
 from talent_scout.services.dedup import deduplicate_postings, flatten_retrieval_batches
 from talent_scout.services.filtering import filter_state_postings
 from talent_scout.services.sufficiency import assess_postings_sufficiency
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+from talent_scout.utils.helpers import utc_now_iso
 
 
 def post_filter_node(state: AgentState) -> dict[str, object]:
@@ -63,7 +58,7 @@ def post_filter_node(state: AgentState) -> dict[str, object]:
         api_total_count=state.get("api_total_count"),
         can_broaden=not bool(state.get("degraded_mode", False)),
     )
-    now = _utc_now_iso()
+    now = utc_now_iso()
 
     reason_summary = (
         ", ".join(f"{k}={v}" for k, v in sorted(filter_result.reason_counts.items()))

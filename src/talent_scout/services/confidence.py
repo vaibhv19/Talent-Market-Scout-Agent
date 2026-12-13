@@ -14,11 +14,9 @@ Implements ``docs/CONFIDENCE_THRESHOLDS.md`` (``Decision D-12 — RESOLVED: User
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
-
-from pydantic import BaseModel
 
 from talent_scout.schemas.analytics import (
     CompensationStats,
@@ -33,6 +31,7 @@ from talent_scout.schemas.state import (
     PostingSkillExtractionState,
 )
 from talent_scout.services.compensation import analyze_compensation
+from talent_scout.utils.helpers import get_record_field
 
 ConsistencyLevel = Literal["strong", "moderate", "weak"]
 InsightKind = Literal["skill", "compensation", "demand"]
@@ -53,14 +52,6 @@ class ConfidenceAssessmentBundle:
     verified_disclosed_salary_count: int
     employer_identifiable_count: int
     dated_postings_count: int
-
-
-def _get_field(obj: object, name: str, default: object = None) -> object:
-    if isinstance(obj, BaseModel):
-        return getattr(obj, name, default)
-    if isinstance(obj, Mapping):
-        return obj.get(name, default)
-    return getattr(obj, name, default)
 
 
 def classify_compensation_consistency(
@@ -295,25 +286,25 @@ def _count_usable_skill_postings(
         usable = sum(
             1
             for item in extracted_skills
-            if str(_get_field(item, "extraction_status", "")) in ("ok", "partial")
+            if str(get_record_field(item, "extraction_status", "")) in ("ok", "partial")
         )
         failed = sum(
             1
             for item in extracted_skills
-            if str(_get_field(item, "extraction_status", "")) == "failed"
+            if str(get_record_field(item, "extraction_status", "")) == "failed"
         )
         return min(usable, len(filtered_postings)), failed > (len(filtered_postings) * 0.25)
 
     usable_from_text = sum(
         1
         for posting in filtered_postings
-        if str(_get_field(posting, "description", "") or "").strip()
+        if str(get_record_field(posting, "description", "") or "").strip()
     )
     return usable_from_text, False
 
 
 def _count_dated_postings(filtered_postings: Sequence[PostingRecordState]) -> int:
-    return sum(1 for p in filtered_postings if _get_field(p, "created_at", None) is not None)
+    return sum(1 for p in filtered_postings if get_record_field(p, "created_at", None) is not None)
 
 
 def _compute_verified_closed_disclosed_count(
@@ -457,10 +448,10 @@ def evaluate_market_confidence(
 
 
 def _posting_to_evidence_ref(posting: PostingRecordState) -> EvidenceReference:
-    pid = str(_get_field(posting, "posting_id", "") or "").strip()
-    title = str(_get_field(posting, "title", "") or "").strip() or "Job Posting"
-    company = _get_field(posting, "company", None)
-    redirect_url = _get_field(posting, "redirect_url", None)
+    pid = str(get_record_field(posting, "posting_id", "") or "").strip()
+    title = str(get_record_field(posting, "title", "") or "").strip() or "Job Posting"
+    company = get_record_field(posting, "company", None)
+    redirect_url = get_record_field(posting, "redirect_url", None)
     return EvidenceReference(
         posting_id=pid,
         title=title,
@@ -504,7 +495,7 @@ def build_deterministic_insights(
     if demand.top_employers:
         top_emp_lower = demand.top_employers[0].employer.lower()
         for posting in filtered_postings:
-            comp_name = str(_get_field(posting, "company", "") or "").strip().lower()
+            comp_name = str(get_record_field(posting, "company", "") or "").strip().lower()
             if comp_name == top_emp_lower:
                 demand_refs.append(_posting_to_evidence_ref(posting))
                 if len(demand_refs) >= max_refs_per_insight:
@@ -540,9 +531,9 @@ def build_deterministic_insights(
     verified_count = confidence_bundle.verified_disclosed_salary_count
     comp_refs: list[EvidenceReference] = []
     for p in filtered_postings:
-        if _get_field(p, "salary_is_predicted", None) is False and (
-            _get_field(p, "salary_min", None) is not None
-            or _get_field(p, "salary_max", None) is not None
+        if get_record_field(p, "salary_is_predicted", None) is False and (
+            get_record_field(p, "salary_min", None) is not None
+            or get_record_field(p, "salary_max", None) is not None
         ):
             comp_refs.append(_posting_to_evidence_ref(p))
             if len(comp_refs) >= max_refs_per_insight:
@@ -597,15 +588,15 @@ def build_deterministic_insights(
         if extracted_skills:
             variants_lower = {v.lower() for v in [top_skill.skill_name, *top_skill.merged_variants]}
             for ext in extracted_skills:
-                pid = str(_get_field(ext, "posting_id", "")).strip()
-                raw_list = _get_field(ext, "raw_skills", ()) or ()
+                pid = str(get_record_field(ext, "posting_id", "")).strip()
+                raw_list = get_record_field(ext, "raw_skills", ()) or ()
                 if any(isinstance(r, str) and r.strip().lower() in variants_lower for r in raw_list):
                     matching_ids.add(pid)
 
         skill_refs = [
             _posting_to_evidence_ref(p)
             for p in filtered_postings
-            if str(_get_field(p, "posting_id", "")).strip() in matching_ids
+            if str(get_record_field(p, "posting_id", "")).strip() in matching_ids
         ][:max_refs_per_insight]
         if not skill_refs:
             skill_refs = [_posting_to_evidence_ref(p) for p in filtered_postings[:max_refs_per_insight]]

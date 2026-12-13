@@ -12,8 +12,6 @@ Aligned with ``docs/SEARCH_SUFFICIENCY_RULES.md`` §3–§4, §8–§9 and ``doc
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 from pydantic import ValidationError
 
 from talent_scout.schemas.search import (
@@ -32,11 +30,8 @@ from talent_scout.services.broadening import (
 )
 from talent_scout.services.filtering import extract_essential_constraints
 from talent_scout.services.sufficiency import MAX_BROADENING_RETRIES
+from talent_scout.utils.helpers import utc_now_iso
 from talent_scout.utils.redaction import redact_secrets
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
 
 def _coerce_plan(state: AgentState) -> SearchPlan:
@@ -56,7 +51,7 @@ def _stop_broadening_degraded(
 ) -> dict[str, object]:
     filtered_count = len(state.get("filtered_postings") or ())
     analysis_mode = "degraded_sparse" if filtered_count > 0 else "degraded_zero"
-    now = _utc_now_iso()
+    now = utc_now_iso()
     event: RunNoteEvent = {
         "event_id": f"search_broadener_stop_r{retry_count}",
         "stage": "search_broadener",
@@ -82,7 +77,7 @@ def search_broadener_node(state: AgentState) -> dict[str, object]:
             "run_status": "failed",
             "is_fatal_error": True,
             "errors": [f"Invalid retry_count {retry_count!r} in search_broadener."],
-            "completed_at": state.get("completed_at") or _utc_now_iso(),
+            "completed_at": state.get("completed_at") or utc_now_iso(),
         }
 
     if retry_count >= MAX_BROADENING_RETRIES:
@@ -104,7 +99,7 @@ def search_broadener_node(state: AgentState) -> dict[str, object]:
             "run_status": "failed",
             "is_fatal_error": True,
             "errors": [safe_msg],
-            "completed_at": state.get("completed_at") or _utc_now_iso(),
+            "completed_at": state.get("completed_at") or utc_now_iso(),
         }
 
     effective_role = (state.get("effective_role") or state.get("role") or current_plan.primary_query).strip()
@@ -198,7 +193,7 @@ def search_broadener_node(state: AgentState) -> dict[str, object]:
         "new_location": new_plan.location_filter,
         "reason": candidate.rationale,
     }
-    now = _utc_now_iso()
+    now = utc_now_iso()
     note: RunNoteEvent = {
         "event_id": f"search_broadener_step_{candidate.step_number}",
         "stage": "search_broadener",

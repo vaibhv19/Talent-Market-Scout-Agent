@@ -10,6 +10,7 @@ import re
 
 from talent_scout.schemas.clarity import ClarityAssessment
 from talent_scout.schemas.state import AgentState
+from talent_scout.utils.helpers import normalize_phrase
 
 _TOKEN_SPLIT_RE = re.compile(r"[^\w+-]+")
 _HAS_ALPHA_RE = re.compile(r"[A-Za-z]")
@@ -172,11 +173,6 @@ _BROAD_GEOGRAPHIC_MARKETS: frozenset[str] = frozenset(
 )
 
 
-def _normalize_phrase(text: str) -> str:
-    """Collapse internal whitespace and lowercase a phrase for deterministic checks."""
-    return " ".join(text.strip().lower().split())
-
-
 def _assess_role(role: str) -> tuple[bool, str | None, str | None]:
     """Return ``(is_clear, reason, question)`` for the requested role."""
     cleaned = role.strip()
@@ -194,7 +190,7 @@ def _assess_role(role: str) -> tuple[bool, str | None, str | None]:
             f"Could you clarify the target job title instead of '{cleaned}' (for example, Backend Engineer or Financial Analyst)?",
         )
 
-    normalized = _normalize_phrase(cleaned)
+    normalized = normalize_phrase(cleaned)
     tokens = [tok for tok in _TOKEN_SPLIT_RE.split(normalized) if tok]
     core_tokens = [tok for tok in tokens if tok not in _SENIORITY_QUALIFIERS]
     core_phrase = " ".join(core_tokens)
@@ -256,7 +252,7 @@ def _assess_location(location: str) -> tuple[bool, str | None, str | None]:
             f"Could you specify a valid city or metro market instead of '{cleaned}'?",
         )
 
-    normalized = _normalize_phrase(cleaned)
+    normalized = normalize_phrase(cleaned)
     if normalized in _PLACEHOLDER_LOCATION_TOKENS or normalized.startswith("anywhere in "):
         return (
             False,

@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage
-from langgraph.checkpoint.memory import MemorySaver
 from pydantic import SecretStr
 
 from talent_scout.config.settings import Settings
@@ -30,7 +29,7 @@ from talent_scout.tools import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CACHE_ADZUNA_DIR = REPO_ROOT / ".cache" / "adzuna"
+CACHE_ADZUNA_DIR = REPO_ROOT / "tests" / "fixtures" / "adzuna"
 
 
 def _load_fixture_postings(filename: str, *, country_code: str, query: str, location: str) -> list[PostingRecord]:
@@ -271,7 +270,6 @@ def test_graph_integration_fetch_to_post_filter_with_bangalore_fixture() -> None
         client=AdzunaClient(settings=settings, http_get=lambda *_a, **_kw: _FakeResp())
     )
     graph = compile_graph(
-        checkpointer=MemorySaver(),
         bound_model=_FakeModel(),
         adzuna_tool=tool,
     )
@@ -291,3 +289,29 @@ def test_graph_integration_fetch_to_post_filter_with_bangalore_fixture() -> None
     assert final_state["is_sufficient_postings"] is True
     assert final_state["analysis_mode"] == "normal"
     assert final_state["run_status"] == "completed"
+
+
+def test_task64_dedup_unpatterned_keys_combined_counts_and_blank_id_identity() -> None:
+    # Unpatterned retrieval keys sort deterministically after r<n>_q<n>_p<n> keys.
+    batches = {
+        "custom_z": [{"posting_id": "cz", "title": "Data Analyst"}],
+        "custom_a": [{"posting_id": "ca", "title": "Data Analyst"}],
+        "r0_q0_p1": [{"posting_id": "r0", "title": "Data Analyst"}],
+    }
+    flattened = flatten_retrieval_batches(batches)
+    assert [p["posting_id"] for p in flattened] == ["r0", "ca", "cz"]
+
+    # Combined ID + identity duplicates + blank posting_id whitespace/case normalization
+    records = [
+        {"posting_id": "p-1", "title": "Data Analyst", "company": "Acme Corp", "location_display": "Bengaluru"},
+        {"posting_id": "p-1", "title": "Data Analyst", "company": "Acme Corp", "location_display": "Bengaluru"},
+        {"posting_id": "", "title": "  data   analyst ", "company": "ACME CORP", "location_display": "bengaluru"},
+        {"posting_id": "", "title": "Data Analyst", "company": None, "location_display": "Bengaluru"},
+        {"posting_id": "", "title": "Data Analyst", "company": None, "location_display": "Bengaluru"},
+    ]
+    dedup = deduplicate_postings(records)
+    assert dedup.id_duplicates_count == 1
+    assert dedup.identity_duplicates_count == 1
+    assert dedup.duplicates_removed_count == dedup.id_duplicates_count + dedup.identity_duplicates_count == 2
+    assert len(dedup.deduped_postings) == 3
+

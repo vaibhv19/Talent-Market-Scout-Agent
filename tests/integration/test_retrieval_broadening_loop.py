@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage
-from langgraph.checkpoint.memory import MemorySaver
 from pydantic import SecretStr
 
 from talent_scout.config.settings import Settings
@@ -20,7 +19,7 @@ from talent_scout.tools import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CACHE_ADZUNA_DIR = REPO_ROOT / ".cache" / "adzuna"
+CACHE_ADZUNA_DIR = REPO_ROOT / "tests" / "fixtures" / "adzuna"
 
 
 def _settings() -> Settings:
@@ -143,7 +142,6 @@ def test_cross_retry_cumulative_sufficiency_stops_at_retry_1() -> None:
 
     tool = create_adzuna_search_tool(client=AdzunaClient(settings=_settings(), http_get=fake_get))
     graph = compile_graph(
-        checkpointer=MemorySaver(),
         bound_model=_PlanEchoToolModel(),
         adzuna_tool=tool,
     )
@@ -192,7 +190,6 @@ def test_indore_rust_zero_result_exhausts_two_retries_into_degraded_zero() -> No
 
     tool = create_adzuna_search_tool(client=AdzunaClient(settings=_settings(), http_get=fake_get))
     graph = compile_graph(
-        checkpointer=MemorySaver(),
         bound_model=_PlanEchoToolModel(),
         adzuna_tool=tool,
     )
@@ -242,7 +239,6 @@ def test_sparse_result_after_two_retries_enters_degraded_sparse() -> None:
 
     tool = create_adzuna_search_tool(client=AdzunaClient(settings=_settings(), http_get=fake_get))
     graph = compile_graph(
-        checkpointer=MemorySaver(),
         bound_model=_PlanEchoToolModel(),
         adzuna_tool=tool,
     )
@@ -271,7 +267,6 @@ def test_strict_essential_constraints_early_stop_without_wasting_retry_calls() -
 
     tool = create_adzuna_search_tool(client=AdzunaClient(settings=_settings(), http_get=fake_get))
     graph = compile_graph(
-        checkpointer=MemorySaver(),
         bound_model=_PlanEchoToolModel(),
         adzuna_tool=tool,
     )

@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage
-from langgraph.checkpoint.memory import MemorySaver
 from pydantic import SecretStr
 import pytest
 
@@ -22,7 +21,7 @@ from talent_scout.tools import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CACHE_ADZUNA_DIR = REPO_ROOT / ".cache" / "adzuna"
+CACHE_ADZUNA_DIR = REPO_ROOT / "tests" / "fixtures" / "adzuna"
 
 TEST_APP_ID = "fetcher_app_id_3344"
 TEST_APP_KEY = "fetcher_secret_key_5566"
@@ -332,7 +331,6 @@ def test_graph_executes_job_fetcher_and_routes_fatal_api_errors_to_end() -> None
     )
 
     graph_ok = compile_graph(
-        checkpointer=MemorySaver(),
         bound_model=model_ok,
         adzuna_tool=tool_ok,
     )
@@ -368,7 +366,6 @@ def test_graph_executes_job_fetcher_and_routes_fatal_api_errors_to_end() -> None
         )
     )
     graph_err = compile_graph(
-        checkpointer=MemorySaver(),
         bound_model=model_ok,
         adzuna_tool=tool_err,
     )

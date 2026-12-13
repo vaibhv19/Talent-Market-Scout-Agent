@@ -5,7 +5,6 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from langgraph.checkpoint.memory import MemorySaver
 from pydantic import ValidationError
 import pytest
 
@@ -429,7 +428,7 @@ def test_make_search_planner_node_blocks_llm_fabrication_when_request_unresolved
 
 
 def test_graph_runs_clear_request_through_search_planner_and_persists_plan() -> None:
-    graph = compile_graph(checkpointer=MemorySaver())
+    graph = compile_graph()
     initial = create_initial_state(
         {
             "raw_request": {
@@ -457,7 +456,7 @@ def test_graph_runs_clear_request_through_search_planner_and_persists_plan() -> 
 
 
 def test_graph_terminates_cleanly_when_search_planner_rejects_unsupported_country() -> None:
-    graph = compile_graph(checkpointer=MemorySaver())
+    graph = compile_graph()
     initial = create_initial_state(
         {
             "raw_request": {

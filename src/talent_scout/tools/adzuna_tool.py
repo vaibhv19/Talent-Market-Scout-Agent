@@ -7,11 +7,12 @@ normalizations, Task 38 retry boundaries, credential redaction, and single-page 
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from langchain_core.tools import BaseTool, tool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic_core import InitErrorDetails
 
 from talent_scout.config.settings import Settings
 from talent_scout.schemas.search import (
@@ -21,6 +22,7 @@ from talent_scout.schemas.search import (
     SearchPlan,
 )
 from talent_scout.tools.adzuna_client import AdzunaClient
+from talent_scout.utils.redaction import REDACTED_PLACEHOLDER, redact_secrets
 
 ADZUNA_SEARCH_TOOL_NAME = "search_adzuna_jobs"
 
@@ -76,7 +78,7 @@ class AdzunaSearchToolInput(BaseModel):
         lowered = value.strip().lower()
         if lowered not in SUPPORTED_ADZUNA_COUNTRY_CODES:
             raise ValueError(
-                f"Unsupported Adzuna country_code {lowered!r}; supported endpoints: "
+                "Unsupported Adzuna country_code; supported endpoints: "
                 f"{sorted(SUPPORTED_ADZUNA_COUNTRY_CODES)}."
             )
         return lowered
@@ -113,15 +115,98 @@ class AdzunaSearchToolInput(BaseModel):
         )
 
 
-def validate_adzuna_tool_args(args: Mapping[str, object] | BaseModel) -> AdzunaSearchToolInput:
-    """Validate raw tool-call arguments against ``AdzunaSearchToolInput`` before execution."""
+_RECOGNIZED_TOOL_ARG_FIELDS: frozenset[str] = frozenset(
+    AdzunaSearchToolInput.model_fields.keys()
+)
+
+
+def _extract_safe_validation_items(
+    exc: ValidationError,
+    *,
+    secrets: Iterable[str | None] = (),
+) -> list[tuple[tuple[str, ...], str]]:
+    """Extract allowlisted locations and redacted messages without raw input or context."""
+    items: list[tuple[tuple[str, ...], str]] = []
+    for err in exc.errors(include_url=False, include_input=False):
+        raw_loc = err.get("loc", ())
+        first = str(raw_loc[0]) if raw_loc else ""
+        safe_loc = (first,) if first in _RECOGNIZED_TOOL_ARG_FIELDS else ("arguments",)
+        raw_msg = str(err.get("msg", "Invalid argument")).removeprefix("Value error, ")
+        safe_msg = redact_secrets(raw_msg, secrets)
+        items.append((safe_loc, safe_msg))
+    return items or [(("arguments",), "validation failed.")]
+
+
+def _sanitize_validation_error(
+    exc: ValidationError,
+    *,
+    secrets: Iterable[str | None] = (),
+) -> ValidationError:
+    """Construct a sanitized ``ValidationError`` hiding raw inputs and unrecognized keys."""
+    line_errors: list[InitErrorDetails] = [
+        {
+            "type": "value_error",
+            "loc": loc,
+            "input": REDACTED_PLACEHOLDER,
+            "ctx": {"error": ValueError(msg)},
+        }
+        for loc, msg in _extract_safe_validation_items(exc, secrets=secrets)
+    ]
+    return ValidationError.from_exception_data(
+        AdzunaSearchToolInput.__name__,
+        line_errors,
+        hide_input=True,
+    )
+
+
+def validate_adzuna_tool_args(
+    args: Mapping[str, object] | BaseModel,
+    *,
+    secrets: Iterable[str | None] = (),
+) -> AdzunaSearchToolInput:
+    """Validate raw tool-call arguments against ``AdzunaSearchToolInput`` safely."""
     if isinstance(args, AdzunaSearchToolInput):
         return args
-    if isinstance(args, BaseModel):
-        return AdzunaSearchToolInput.model_validate(args.model_dump())
-    if not isinstance(args, Mapping):
-        raise ValueError(f"Tool arguments must be a mapping, got {type(args).__name__}.")
-    return AdzunaSearchToolInput.model_validate(dict(args))
+    try:
+        if isinstance(args, BaseModel):
+            return AdzunaSearchToolInput.model_validate(args.model_dump())
+        if not isinstance(args, Mapping):
+            raise ValueError(f"Tool arguments must be a mapping, got {type(args).__name__}.")
+        return AdzunaSearchToolInput.model_validate(dict(args))
+    except ValidationError as exc:
+        raise _sanitize_validation_error(exc, secrets=secrets) from None
+
+
+def _resolve_tool_secrets(
+    client: AdzunaClient | None,
+    settings: Settings | None,
+) -> tuple[str, ...]:
+    values: list[str] = []
+    if settings is not None:
+        values.extend(settings.secret_values())
+    if client is not None:
+        client_secrets_fn = getattr(client, "_secrets", None)
+        if callable(client_secrets_fn):
+            values.extend(str(item) for item in client_secrets_fn() if item)
+        else:
+            client_settings = getattr(client, "_settings", None)
+            if isinstance(client_settings, Settings):
+                values.extend(client_settings.secret_values())
+    return tuple(dict.fromkeys(v for v in values if v))
+
+
+def _format_safe_validation_error(
+    exc: ValidationError,
+    *,
+    secrets: Iterable[str | None] = (),
+) -> str:
+    """Format Pydantic validation errors safely without raw input values or secrets."""
+    parts = [
+        f"{'.'.join(loc)}: {msg}"
+        for loc, msg in _extract_safe_validation_items(exc, secrets=secrets)
+    ]
+    summary = "Invalid Adzuna tool arguments: " + "; ".join(parts)
+    return redact_secrets(summary, secrets)
 
 
 def create_adzuna_search_tool(
@@ -130,6 +215,7 @@ def create_adzuna_search_tool(
     settings: Settings | None = None,
 ) -> BaseTool:
     """Create the typed LangChain ``@tool`` bound to an ``AdzunaClient`` boundary."""
+    resolved_secrets = _resolve_tool_secrets(client, settings)
 
     @tool(ADZUNA_SEARCH_TOOL_NAME, args_schema=AdzunaSearchToolInput)
     def search_adzuna_jobs(
@@ -153,7 +239,9 @@ def create_adzuna_search_tool(
                 retrieval_key=retrieval_key,
             )
         except ValidationError as exc:
-            raise ValueError(f"Invalid Adzuna tool arguments: {exc}") from None
+            raise ValueError(
+                _format_safe_validation_error(exc, secrets=resolved_secrets)
+            ) from None
 
         active_client = client if client is not None else AdzunaClient(settings=settings)
         plan = validated_args.to_search_plan()
@@ -164,4 +252,10 @@ def create_adzuna_search_tool(
         )
         return result.model_dump(mode="json")
 
+    def _handle_langchain_validation_error(exc: ValidationError) -> str:
+        raise ValueError(
+            _format_safe_validation_error(exc, secrets=resolved_secrets)
+        ) from None
+
+    search_adzuna_jobs.handle_validation_error = _handle_langchain_validation_error
     return search_adzuna_jobs

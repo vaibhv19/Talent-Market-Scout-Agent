@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END
 import pytest
 
@@ -108,7 +107,7 @@ def test_route_after_clarity_rejects_invalid_clarity_state(
 
 
 def test_compiled_graph_routes_clear_and_ambiguous_with_thread_isolation() -> None:
-    compiled = compile_graph(checkpointer=MemorySaver())
+    compiled = compile_graph()
 
     clear_input = create_initial_state(
         {
@@ -162,7 +161,7 @@ def test_compiled_graph_routes_clear_and_ambiguous_with_thread_isolation() -> No
 
 
 def test_intake_fatal_error_still_terminates_at_end_without_clarity_routing() -> None:
-    compiled = compile_graph(checkpointer=MemorySaver())
+    compiled = compile_graph()
     bad_cfg = build_thread_config("clarity-route-intake-fatal")
     invalid_input = create_initial_state({"role": "", "location": "Bangalore"})
 

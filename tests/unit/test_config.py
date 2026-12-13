@@ -29,7 +29,6 @@ from talent_scout.utils import (
     REDACTED_PLACEHOLDER,
     SecretRedactingFilter,
     redact_exception,
-    redact_secrets,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -246,3 +245,50 @@ def test_special_codes_available_only_when_explicitly_included() -> None:
     assert "XXX" not in ISO_4217_CIRCULATING_CODES
     assert "XAU" in ISO_4217_PRECIOUS_METAL_CODES
     assert "XDR" in ISO_4217_SUPRANATIONAL_AND_UNIT_CODES
+
+
+def test_task64_config_blank_fallbacks_nonexistent_dotenv_and_non_string_currency(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from pydantic import SecretStr, ValidationError
+
+    from talent_scout.config import Settings
+
+    _set_valid_dummy_env(monkeypatch)
+    monkeypatch.setenv("GEMINI_MODEL", "   ")
+    monkeypatch.setenv("APP_ENV", "\t")
+    monkeypatch.setenv("LOG_LEVEL", "")
+
+    settings = load_settings(env_file=tmp_path / "missing.env", load_dotenv_file=False)
+    assert settings.gemini_model == DEFAULT_GEMINI_MODEL
+    assert settings.app_env == "development"
+    assert settings.log_level == "INFO"
+
+    with pytest.raises(ValidationError):
+        Settings(
+            adzuna_app_id=SecretStr("id-1"),
+            adzuna_app_key=SecretStr("key-1"),
+            gemini_api_key=SecretStr("gem-1"),
+            gemini_model="   ",
+        )
+
+    assert is_verified_iso_currency(123) is False  # type: ignore[arg-type]
+    assert classify_iso_currency(123) == "invalid"  # type: ignore[arg-type]
+
+
+def test_country_default_currency_config_allowlist_and_reexports() -> None:
+    from talent_scout import config as config_pkg
+    from talent_scout.config.currencies import COUNTRY_DEFAULT_CURRENCY as currencies_map
+    from talent_scout.schemas.search import SUPPORTED_ADZUNA_COUNTRY_CODES
+    from talent_scout.services import COUNTRY_DEFAULT_CURRENCY as services_pkg_map
+    from talent_scout.services.location_resolver import (
+        COUNTRY_DEFAULT_CURRENCY as resolver_map,
+    )
+
+    assert config_pkg.COUNTRY_DEFAULT_CURRENCY is currencies_map
+    assert resolver_map is currencies_map
+    assert services_pkg_map is currencies_map
+    assert set(currencies_map.keys()) == set(SUPPORTED_ADZUNA_COUNTRY_CODES)
+    assert all(code in ISO_4217_CIRCULATING_CODES for code in currencies_map.values())
+

@@ -8,20 +8,30 @@ from typing import Iterable
 
 REDACTED_PLACEHOLDER = "[REDACTED]"
 
+_REDACTED_TOKEN_BOUNDARY = r"\[REDACTED\](?:[&\s'\",;}\]]|$)"
+
 _SENSITIVE_QUERY_RE = re.compile(
-    r"(\b(?:app_id|app_key|api_key|key|token|secret|password)\s*=\s*)[^&\s'\"}\]]+",
-    flags=re.IGNORECASE,
-)
-_SENSITIVE_BEARER_RE = re.compile(
-    r"(\bBearer\s+)[A-Za-z0-9._\-+/=]+",
+    r"(\b(?:app_id|app_key|api_key|key|token|secret|password)\s*=\s*)"
+    + rf"(?!{_REDACTED_TOKEN_BOUNDARY})"
+    + r"(?:\[REDACTED\]|[^&\s'\"}\]])+",
     flags=re.IGNORECASE,
 )
 _SENSITIVE_HEADER_RE = re.compile(
-    r"(\b(?:x-goog-api-key|x-api-key|authorization)\s*[:=]\s*['\"]?)([^\s'\",;}\]]+)",
+    r"(\b(?:x-goog-api-key|x-api-key|authorization)\s*[:=]\s*['\"]?)"
+    + rf"(?!{_REDACTED_TOKEN_BOUNDARY})"
+    + r"(?:Bearer\s+\[REDACTED\](?=[\s'\",;}\]]|$)|Bearer\s+(?:\[REDACTED\]|[^\s'\",;}\]])+|(?:\[REDACTED\]|[^\s'\",;}\]])+)",
+    flags=re.IGNORECASE,
+)
+_SENSITIVE_BEARER_RE = re.compile(
+    r"(\bBearer\s+)"
+    + rf"(?!{_REDACTED_TOKEN_BOUNDARY})"
+    + r"[A-Za-z0-9._\-+/=]+",
     flags=re.IGNORECASE,
 )
 _SENSITIVE_ENV_RE = re.compile(
-    r"(\b(?:ADZUNA_APP_ID|ADZUNA_APP_KEY|GEMINI_API_KEY)\s*[:=]\s*['\"]?)([^\s'\",;}\]]+)",
+    r"(\b(?:ADZUNA_APP_ID|ADZUNA_APP_KEY|GEMINI_API_KEY)\s*[:=]\s*['\"]?)"
+    + rf"(?!{_REDACTED_TOKEN_BOUNDARY})"
+    + r"(?:\[REDACTED\]|[^\s'\",;}\]])+",
     flags=re.IGNORECASE,
 )
 
@@ -42,8 +52,8 @@ def redact_secrets(text: str, secrets: Iterable[str | None] = ()) -> str:
         cleaned = cleaned.replace(secret, REDACTED_PLACEHOLDER)
 
     cleaned = _SENSITIVE_QUERY_RE.sub(rf"\1{REDACTED_PLACEHOLDER}", cleaned)
-    cleaned = _SENSITIVE_BEARER_RE.sub(rf"\1{REDACTED_PLACEHOLDER}", cleaned)
     cleaned = _SENSITIVE_HEADER_RE.sub(rf"\1{REDACTED_PLACEHOLDER}", cleaned)
+    cleaned = _SENSITIVE_BEARER_RE.sub(rf"\1{REDACTED_PLACEHOLDER}", cleaned)
     cleaned = _SENSITIVE_ENV_RE.sub(rf"\1{REDACTED_PLACEHOLDER}", cleaned)
     return cleaned
 

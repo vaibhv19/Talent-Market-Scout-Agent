@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from langgraph.checkpoint.memory import MemorySaver
 import pytest
 
 from talent_scout.graph import (
@@ -134,7 +133,7 @@ def test_partially_useful_answers_refine_safely_with_logged_assumptions() -> Non
 
 
 def test_mixed_meaningful_and_vague_answers_update_and_record_assumptions() -> None:
-    compiled = compile_graph(checkpointer=MemorySaver())
+    compiled = compile_graph()
     thread_id = "vague-mixed-1"
 
     paused = invoke_with_thread(
@@ -185,7 +184,7 @@ def test_mixed_meaningful_and_vague_answers_update_and_record_assumptions() -> N
 
 
 def test_all_vague_and_empty_answers_continue_without_crashing_or_looping() -> None:
-    compiled = compile_graph(checkpointer=MemorySaver())
+    compiled = compile_graph()
     thread_id = "vague-all-empty"
 
     invoke_with_thread(

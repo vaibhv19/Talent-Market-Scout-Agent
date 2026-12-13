@@ -14,7 +14,7 @@ from talent_scout.services.demand_analytics import compute_demand_stats, compute
 from talent_scout.tools.adzuna_client import parse_adzuna_search_response
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-ADZUNA_CACHE = PROJECT_ROOT / ".cache" / "adzuna"
+ADZUNA_CACHE = PROJECT_ROOT / "tests" / "fixtures" / "adzuna"
 
 
 def _load_cached_fixture(filename: str, *, country: str, query: str, location: str) -> tuple[int | None, list]:
@@ -154,3 +154,35 @@ def test_demand_stats_rejects_invalid_arguments() -> None:
         compute_demand_stats([], recency_window_days=0)
     with pytest.raises(ValueError, match="Removal counts"):
         compute_demand_stats([], duplicates_removed_count=-1)
+
+
+def test_task64_demand_recency_none_top10_cap_casing_tiebreak_datetimes_and_errors() -> None:
+    now = datetime(2026, 12, 12, 12, 0, tzinfo=timezone.utc)
+    ist = timezone(timedelta(hours=5, minutes=30))
+
+    # 12 employers + majority casing variant tie-break ("Acme Corp" x2 vs "ACME CORP" x1)
+    # + naive datetime and non-UTC aware datetime objects
+    postings = [
+        {"posting_id": "a1", "company": "Acme Corp", "created_at": datetime(2026, 12, 12, 10, 0, 0)},
+        {"posting_id": "a2", "company": "Acme Corp", "created_at": datetime(2026, 12, 12, 11, 0, 0, tzinfo=ist)},
+        {"posting_id": "a3", "company": "ACME CORP", "created_at": now},
+        *[
+            {"posting_id": f"e{i:02d}", "company": f"Employer {i:02d}", "created_at": now}
+            for i in range(1, 12)
+        ],
+    ]
+
+    res_none_window = compute_demand_stats(postings, recency_window_days=None)
+    stats = res_none_window.demand_stats
+    assert stats.recent_postings_share_pct is None
+    assert len(stats.top_employers) == 10
+    assert stats.top_employers[0].employer == "Acme Corp"
+    assert stats.top_employers[0].posting_count == 3
+    assert stats.oldest_posting_at == datetime(2026, 12, 12, 5, 30, 0, tzinfo=timezone.utc)
+    assert stats.newest_posting_at == now
+
+    with pytest.raises(ValueError, match="api_total_count"):
+        compute_demand_stats([], api_total_count=-1)
+    with pytest.raises(ValueError, match="raw_retrieved_count"):
+        compute_demand_stats([], raw_retrieved_count=-5)
+

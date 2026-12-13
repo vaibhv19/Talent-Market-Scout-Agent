@@ -25,7 +25,10 @@ from urllib.parse import urlparse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 import requests
 
-from talent_scout.config.currencies import is_verified_iso_currency
+from talent_scout.config.currencies import (
+    COUNTRY_DEFAULT_CURRENCY,
+    is_verified_iso_currency,
+)
 from talent_scout.config.settings import Settings, load_settings
 from talent_scout.schemas.posting import (
     SALARY_PERIOD_VALUES,
@@ -41,7 +44,6 @@ from talent_scout.schemas.search import (
     SUPPORTED_ADZUNA_COUNTRY_CODES,
     SearchPlan,
 )
-from talent_scout.services.location_resolver import COUNTRY_DEFAULT_CURRENCY
 from talent_scout.utils.redaction import redact_secrets
 
 ADZUNA_API_BASE_URL = "https://api.adzuna.com/v1/api/jobs"
@@ -763,14 +765,17 @@ class AdzunaClient:
 
     @property
     def timeout_seconds(self) -> float:
+        """Return the configured per-request HTTP timeout in seconds."""
         return self._timeout_seconds
 
     @property
     def base_url(self) -> str:
+        """Return the configured Adzuna Jobs API base URL."""
         return self._base_url
 
     @property
     def retry_policy(self) -> RetryPolicy:
+        """Return the active retry policy governing transient Adzuna failures."""
         return self._retry_policy
 
     def _secrets(self) -> tuple[str, ...]:

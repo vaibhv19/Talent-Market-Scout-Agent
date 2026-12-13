@@ -13,11 +13,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 import re
-from typing import Any
-
-from pydantic import BaseModel
 
 from talent_scout.schemas.state import PostingRecordState
+from talent_scout.utils.helpers import get_record_field
 
 _RETRIEVAL_KEY_RE = re.compile(r"^r(\d+)_q(\d+)_p(\d+)$")
 
@@ -38,14 +36,6 @@ def _normalize_text(value: object) -> str:
     if not isinstance(value, str):
         return ""
     return " ".join(value.lower().split())
-
-
-def _get_field(posting: PostingRecordState, name: str, default: Any = None) -> Any:
-    if isinstance(posting, BaseModel):
-        return getattr(posting, name, default)
-    if isinstance(posting, Mapping):
-        return posting.get(name, default)
-    return getattr(posting, name, default)
 
 
 def _retrieval_sort_key(key: str) -> tuple[int, int, int, int, str]:
@@ -82,11 +72,11 @@ def deduplicate_postings(
     reasons: list[str] = []
 
     for idx, posting in enumerate(raw_list):
-        raw_id = _get_field(posting, "posting_id")
+        raw_id = get_record_field(posting, "posting_id")
         posting_id = str(raw_id).strip() if raw_id is not None else ""
-        title = str(_get_field(posting, "title", "") or "")
-        company = str(_get_field(posting, "company", "") or "")
-        location_display = str(_get_field(posting, "location_display", "") or "")
+        title = str(get_record_field(posting, "title", "") or "")
+        company = str(get_record_field(posting, "company", "") or "")
+        location_display = str(get_record_field(posting, "location_display", "") or "")
 
         if posting_id and posting_id in seen_ids:
             id_duplicates += 1

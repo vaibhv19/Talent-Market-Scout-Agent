@@ -14,6 +14,7 @@ from typing import Any, Literal, cast
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, StateSnapshot
@@ -63,6 +64,25 @@ _FORBIDDEN_CONFIG_KEYS: frozenset[str] = frozenset(
         "token",
     }
 )
+
+ALLOWED_CHECKPOINT_MSGPACK_MODULES: tuple[tuple[str, str], ...] = (
+    ("talent_scout.schemas.search", "SearchPlan"),
+    ("talent_scout.schemas.posting", "PostingRecord"),
+    ("talent_scout.schemas.skills", "PostingSkillExtraction"),
+    ("talent_scout.schemas.analytics", "DemandStats"),
+    ("talent_scout.schemas.analytics", "CompensationStats"),
+    ("talent_scout.schemas.brief", "TalentMarketBrief"),
+)
+
+
+def build_checkpoint_serializer() -> JsonPlusSerializer:
+    """Create a MsgPack-safe LangGraph serializer allowing checkpointed AgentState models."""
+    return JsonPlusSerializer(allowed_msgpack_modules=ALLOWED_CHECKPOINT_MSGPACK_MODULES)
+
+
+def build_memory_checkpointer() -> MemorySaver:
+    """Create a fresh ``MemorySaver`` configured with ``ALLOWED_CHECKPOINT_MSGPACK_MODULES``."""
+    return MemorySaver(serde=build_checkpoint_serializer())
 
 
 # ---------------------------------------------------------------------------
@@ -357,10 +377,13 @@ def compile_graph(
 ) -> CompiledStateGraph:
     """Compile the ``StateGraph`` with an active ``MemorySaver`` checkpointer.
 
-    When ``checkpointer`` is omitted, creates a fresh ``MemorySaver()`` instance scoped
-    to the returned compiled graph so unrelated callers never share global state.
+    When ``checkpointer`` is omitted, creates a fresh ``build_memory_checkpointer()``
+    instance scoped to the returned compiled graph so unrelated callers never share
+    global state and all checkpointed Pydantic state models remain strict-MsgPack safe.
     """
-    active_checkpointer = checkpointer if checkpointer is not None else MemorySaver()
+    active_checkpointer = (
+        checkpointer if checkpointer is not None else build_memory_checkpointer()
+    )
     return build_graph(
         bound_model=bound_model,
         adzuna_tool=adzuna_tool,

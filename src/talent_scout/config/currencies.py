@@ -129,3 +129,28 @@ def is_verified_iso_currency(code: str | None, *, include_special: bool = False)
         return False
     target = ISO_4217_LIST_ONE_CODES if include_special else VERIFIED_ISO_CURRENCY_CODES
     return normalized in target
+
+
+# Default circulating currency per supported Adzuna country endpoint (Task 36/66).
+COUNTRY_DEFAULT_CURRENCY: dict[str, str] = {
+    "at": "EUR",
+    "au": "AUD",
+    "be": "EUR",
+    "br": "BRL",
+    "ca": "CAD",
+    "ch": "CHF",
+    "de": "EUR",
+    "es": "EUR",
+    "fr": "EUR",
+    "gb": "GBP",
+    "in": "INR",
+    "it": "EUR",
+    "mx": "MXN",
+    "nl": "EUR",
+    "nz": "NZD",
+    "pl": "PLN",
+    "sg": "SGD",
+    "us": "USD",
+    "za": "ZAR",
+}
+assert all(code in ISO_4217_CIRCULATING_CODES for code in COUNTRY_DEFAULT_CURRENCY.values())
