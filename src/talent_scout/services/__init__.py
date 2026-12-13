@@ -95,6 +95,13 @@ from talent_scout.services.sufficiency import (
     assess_postings_sufficiency,
     evaluate_sufficiency,
 )
+from talent_scout.services.summary import (
+    SummaryGenerationResult,
+    build_deterministic_summary_fallback,
+    count_sentences,
+    generate_market_summary,
+    is_valid_summary_length,
+)
 
 __all__ = [
     "AMBIGUOUS_SKILL_TOKENS",
@@ -138,6 +145,7 @@ __all__ = [
     "SkillNormalizationResult",
     "SufficiencyAction",
     "SufficiencyAssessment",
+    "SummaryGenerationResult",
     "TARGET_PERIOD_DIVISORS",
     "TargetPeriod",
     "UnsupportedCountryError",
@@ -146,11 +154,13 @@ __all__ = [
     "analyze_compensation",
     "assess_postings_sufficiency",
     "bind_adzuna_tool_to_model",
+    "build_deterministic_summary_fallback",
     "classify_skill_mention",
     "collect_executed_query_signatures",
     "compute_demand_stats",
     "compute_truncation_metrics",
     "count_normalized_skills",
+    "count_sentences",
     "create_bound_adzuna_model",
     "create_gemini_chat_model",
     "deduplicate_postings",
@@ -159,6 +169,8 @@ __all__ = [
     "filter_postings",
     "filter_state_postings",
     "flatten_retrieval_batches",
+    "generate_market_summary",
+    "is_valid_summary_length",
     "linear_percentile",
     "lookup_expanded_location",
     "lookup_parent_discipline",
