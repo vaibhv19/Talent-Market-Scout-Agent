@@ -28,9 +28,17 @@ from talent_scout.tools.adzuna_client import (
     parse_adzuna_datetime,
     parse_adzuna_search_response,
 )
+from talent_scout.tools.adzuna_tool import (
+    ADZUNA_SEARCH_TOOL_NAME,
+    AdzunaSearchToolInput,
+    create_adzuna_search_tool,
+    validate_adzuna_tool_args,
+)
 
 __all__ = [
     "ADZUNA_API_BASE_URL",
+    "ADZUNA_SEARCH_TOOL_NAME",
+    "AdzunaSearchToolInput",
     "DEFAULT_ADZUNA_BACKOFF_MULTIPLIER",
     "DEFAULT_ADZUNA_INITIAL_DELAY_SECONDS",
     "DEFAULT_ADZUNA_MAX_DELAY_SECONDS",
@@ -50,10 +58,12 @@ __all__ = [
     "RetryPolicy",
     "compute_backoff_delay",
     "execute_with_retry",
+    "create_adzuna_search_tool",
     "is_description_truncated",
     "is_retryable_adzuna_error",
     "normalize_adzuna_posting",
     "normalize_salary_period",
     "parse_adzuna_datetime",
     "parse_adzuna_search_response",
+    "validate_adzuna_tool_args",
 ]
