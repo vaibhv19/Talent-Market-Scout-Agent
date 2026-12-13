@@ -7,10 +7,10 @@
 | **Document Path** | `docs/CONFIDENCE_THRESHOLDS.md` |
 | **Authoritative Sources** | `docs/PRD.md` (§10, §10.1), `docs/DATA_CONTRACTS.md` (`ConfidenceFactors`, `MarketInsight`, `TalentMarketBrief`), `docs/STATE_SCHEMA.md` (§2.9), `docs/REQUIREMENTS_TRACEABILITY.md` |
 | **Target Branch** | `develop` |
-| **Status** | Draft — Proposed Engineering Calibration (Pre-Implementation Baseline) |
+| **Status** | Approved Engineering Baseline — **Decision D-12 RESOLVED (User approved)** |
 | **Last Updated** | 2026-12-13 |
 
-> **Calibration & Status Disclaimer:** Joveo's PRD (`docs/PRD.md` §10) defines the three standardized confidence tags (`HIGH`, `MEDIUM`, `LOW`) qualitatively and leaves exact numerical cutoffs as a pending design decision. The numerical thresholds, dispersion criteria, and aggregation rules defined in this document are **proposed engineering calibrations** for deterministic implementation in Python (`NFR-02`, `FR-18`). They are **not** official Joveo corporate thresholds and may be recalibrated after fixture and live validation. No Python code has been implemented yet.
+> **Calibration & Status Disclaimer:** Joveo's PRD (`docs/PRD.md` §10) defines the three standardized confidence tags (`HIGH`, `MEDIUM`, `LOW`) qualitatively. Under **Decision D-12 (`RESOLVED — User approved`)**, the numerical thresholds, skill/demand/compensation consistency rules, safeguards, and core-dimension aggregation logic specified in this document are formally **approved engineering baselines** for deterministic Phase 6 implementation in Python (`NFR-02`, `FR-18`). They are **engineering baselines**, **not** official Joveo corporate standards, and remain subject to documented post-validation recalibration (§7.5) after live sample evaluation. Tasks 49–56 remain unimplemented in Python.
 
 ---
 
@@ -55,17 +55,17 @@ Every confidence classification evaluates three mandatory dimensions together:
 
 | Consistency Level | Compensation Findings | Skill Findings | Employer / Demand Findings |
 | --- | --- | --- | --- |
-| **`strong`** | Valid `median > 0` (`p25 <= median <= p75`), tight interquartile spread *(Proposed: `(p75 - p25) / median <= 0.50`)*, consistent currency/period, and no conflicting disclosed-vs-predicted discrepancy. | Clear core skill consensus across supporting postings (dominant skills appear consistently rather than scattered one-off tools) with usable description visibility. | Coherent recency distribution and consistent role/employer alignment without major stale outliers. |
-| **`moderate`** | Valid `median > 0` (`p25 <= median <= p75`), noticeable but interpretable spread *(Proposed: `0.50 < (p75 - p25) / median <= 1.00`)*, or minor caveats (e.g., partial truncation or modest predicted-salary presence). | Mixed requirements—some core skills recur, alongside varied secondary/domain tools or moderate snippet truncation. | Mixed posting ages or moderate employer/title heterogeneity across the sample. |
-| **`weak`** | Zero or unavailable median (`median is None` or `median <= 0`), missing quartiles (`p25 is None` or `p75 is None`), invalid quartile ordering (`p75 < p25`), wide dispersion *(Proposed: `(p75 - p25) / median > 1.00`)*, bimodal pay bands, predicted-heavy / unknown salary metadata, or conflicting salary signals. | Highly fragmented skill list with little overlap, contradictory seniority/role signals, or severe description truncation obscuring requirements. | Stale multi-year posting spans, contradictory demand signals, or thin/noisy sample. |
+| **`strong`** | Valid `median > 0` (`p25 <= median <= p75`), tight interquartile spread (`(p75 - p25) / median <= 0.50`), consistent currency/period, and no conflicting disclosed-vs-predicted discrepancy. | At least one normalized technical skill appears in **`>= 50.0%` of usable postings**, without material extraction or truncation caveats (`description_truncated_pct < 70.0%`, non-empty usable extraction). | Employer coverage (`identifiable_employers / analysed_postings`) and timestamp coverage (`parseable_dates / analysed_postings`) are **each `>= 70.0%`**, with coherent posting-age distribution (e.g., `recent_postings_share_pct >= 50.0%` without extreme stale outliers). |
+| **`moderate`** | Valid `median > 0` (`p25 <= median <= p75`), noticeable but interpretable spread (`0.50 < (p75 - p25) / median <= 1.00`), or minor caveats (e.g., partial truncation or modest predicted-salary presence). | Applies when **either**: (1) at least one normalized technical skill appears in **`>= 25.0%` but `< 50.0%` of usable postings**; **or** (2) **multiple recurring technical skills form a reasonably coherent pattern, even if no individual skill reaches `25.0%`** (or `>= 50.0%` coverage under moderate `70.0% <= description_truncated_pct < 90.0%` / minor extraction caveats). | Employer coverage and timestamp coverage are **both `>= 40.0%`** with at least one `< 70.0%`, or moderate posting-age variation exists. |
+| **`weak`** | Zero or unavailable median (`median is None` or `median <= 0`), missing quartiles (`p25 is None` or `p75 is None`), invalid quartile ordering (`p75 < p25`), wide dispersion (`(p75 - p25) / median > 1.00`), bimodal pay bands, predicted-heavy / unknown salary metadata, or conflicting salary signals. | No technical skill reaches **`25.0%` of usable postings** **and** recurring technical skills do **not** form a reasonably coherent pattern, severe truncation (`>= 90.0%`) applies, or evidence is insufficient (`usable_postings_count == 0`). | **Either** employer coverage or timestamp coverage is **`< 40.0%`**, or demand/recency evidence is materially contradictory or insufficient. |
 
 - **Deterministic Zero-Median Fallback:** The dispersion ratio `(p75 - p25) / median` is undefined when `median == 0` (and cannot be evaluated when `median`, `p25`, or `p75` is `None`). Whenever `median is None`, `median <= 0`, `p25 is None`, `p75 is None`, or `p75 < p25`, consistency **must deterministically fall back to `"weak"`**—preventing division by zero and ensuring zero or invalid compensation benchmarks are never classified as `"strong"` or `"moderate"`.
 
-*(Note: The dispersion ratio cutoffs `0.50` and `1.00` above are **Proposed calibration heuristics** subject to tuning during implementation testing.)*
+*(Note: Dispersion bounds `0.50`/`1.00`, skill consistency share bounds `50.0%`/`25.0%`, and demand coverage bounds `70.0%`/`40.0%` are **approved engineering baselines (`Decision D-12`)**, distinct from official Joveo corporate standards and subject to §7.5 recalibration after validation.)*
 
 ---
 
-## 3. Proposed Baseline Thresholds (Conjunctive Rules)
+## 3. Approved Baseline Thresholds (Conjunctive Rules — `D-12`)
 
 All three dimensions operate as **conjunctive (AND) gates**, never an average score. A finding must satisfy **every** requirement in its row to earn that classification:
 
@@ -80,7 +80,7 @@ All three dimensions operate as **conjunctive (AND) gates**, never an average sc
 - **Limitations:**
   - A single Adzuna probe page retrieves up to `50` records (`results_per_page=50`), and deduplication (e.g., `44` unique in the Bangalore probe) leaves tight headroom above `30` unless multiple pages are fetched—meaning `HIGH` will rightly be uncommon on single-page searches with partial disclosure (`52%` in Bangalore -> `MEDIUM` at best for compensation).
   - Because `94%`–`100%` of Adzuna descriptions in baseline probes were truncated at `500` characters, skill insights will frequently face truncation caveats (Section 4).
-  - These cutoffs are **proposed engineering baselines**, not official Joveo standards.
+  - These cutoffs are **approved engineering baselines (`Decision D-12`)**, not official Joveo corporate standards.
 
 ---
 
@@ -98,7 +98,7 @@ The deterministic classifier must enforce all nine safeguards below without exce
 5. **Predicted salaries are not employer-disclosed evidence (Explicit Predicted-Heavy Rule):**
    - Salary-bearing postings must be partitioned strictly into **employer-disclosed** (`salary_is_predicted is False`), **predicted** (`salary_is_predicted is True`), and **unknown classification** (`salary_is_predicted is None`).
    - Neither predicted nor unknown-classification salaries ever count toward `disclosed_salary_count` or `disclosure_pct`. Consequently, if `disclosed_salary_count < 10` or `disclosure_pct < 40.0%` (e.g., `92%` predicted in the US Austin probe), compensation confidence **must remain `LOW`**.
-   - **Predicted-heavy threshold (**Proposed**):** Let `salary_available_count` be the total number of analysed postings containing valid numeric salary data (`salary_min` or `salary_max` present), regardless of prediction classification (`False`/`True`/`None`) or pay-period eligibility (`annual`/`monthly`/`hourly`/`unknown`). Compensation evidence is classified as **predicted-heavy** whenever `salary_available_count > 0` and `(predicted_salary_count + unknown_classification_salary_count) / salary_available_count > 0.25`. Even if verified `disclosed_salary_count >= 30` and verified disclosed coverage `>= 70.0%`, predicted-heavy compensation evidence is capped at **`MEDIUM`** (never `HIGH`). Meanwhile, verified disclosed compensation coverage continues to use only verified, usable employer-disclosed postings (`signal_bearing_count`) in its numerator—excluding records with unknown pay periods.
+   - **Predicted-heavy threshold (`Decision D-12` Approved):** Let `salary_available_count` be the total number of analysed postings containing valid numeric salary data (`salary_min` or `salary_max` present), regardless of prediction classification (`False`/`True`/`None`) or pay-period eligibility (`annual`/`monthly`/`hourly`/`unknown`). Compensation evidence is classified as **predicted-heavy** whenever `salary_available_count > 0` and `(predicted_salary_count + unknown_classification_salary_count) / salary_available_count > 0.25`. Even if verified `disclosed_salary_count >= 30` and verified disclosed coverage `>= 70.0%`, predicted-heavy compensation evidence is capped at **`MEDIUM`** (never `HIGH`). Meanwhile, verified disclosed compensation coverage continues to use only verified, usable employer-disclosed postings (`signal_bearing_count`) in its numerator—excluding records with unknown pay periods.
 6. **Unknown salary metadata cannot raise confidence:** Postings with `salary_is_predicted is None` or `salary_period == "unknown"` must never strengthen compensation confidence or count toward verified compensation coverage.
 7. **Contradictory or widely dispersed evidence blocks `HIGH`:** Even if `n >= 30` and coverage `>= 70%`, `"weak"` consistency forces `LOW` (and `"moderate"` caps at `MEDIUM`).
 8. **Degraded modes enforce `LOW`:** Both `analysis_mode == "degraded_sparse"` and `analysis_mode == "degraded_zero"` (or `degraded_mode=True`) strictly enforce `LOW` on `overall_confidence` and all insights.
@@ -110,21 +110,19 @@ The deterministic classifier must enforce all nine safeguards below without exce
 
 Overall brief confidence must be deterministic, conservative, reproducible, and immune to single-metric masking (where one high-volume count hides broken compensation or truncated skill data):
 
-### Deterministic Core-Dimension & Overall Aggregation Rules (**Proposed**)
+### Deterministic Core-Dimension & Overall Aggregation Rules (`Decision D-12 — Approved`)
 1. **Degraded-mode override:** If `analysis_mode in {"degraded_sparse", "degraded_zero"}` or `degraded_mode is True` or `len(filtered_postings) < 10`, `overall_confidence = "LOW"`.
 2. **Core-dimension aggregation (Demand, Compensation, Skills):** Each of the three core dimensions may produce one or multiple findings (`MarketInsight` tags):
    - **Conservative minimum rule:** A core dimension's aggregated tag equals the **lowest** confidence tag among all findings belonging to that dimension (`"LOW" < "MEDIUM" < "HIGH"`). This guarantees that one strong finding (e.g., high total posting volume) cannot conceal a weak finding within the same dimension (e.g., stale multi-year recency outliers or poor employer coverage).
    - **Missing/unavailable dimension handling:** If a core dimension has zero findings (e.g., `0%` salary data or skipped extraction), its dimension tag defaults deterministically to **`"LOW"`**.
-3. **Overall brief confidence gate:** Let `core_dimension_tags` be the three aggregated tags `[demand_tag, compensation_tag, skills_tag]` and `all_insight_tags` be all individual `MarketInsight.confidence` tags:
+3. **Overall brief confidence gate (`D-12`):** Let `core_dimension_tags` be the three aggregated tags `[demand_tag, compensation_tag, skills_tag]` and `all_insight_tags` be all individual `MarketInsight.confidence` tags:
    - **`HIGH`** requires:
-     - `len(filtered_postings) >= 30`, AND
-     - No core analytical dimension (Demand, Compensation, Skills) is `LOW`, AND
-     - All three core analytical dimensions are `HIGH` (with at least a majority `>= 50%` of individual `MarketInsight` items `HIGH`, when insights are present).
+     - All three core analytical dimensions (`Demand`, `Compensation`, `Skills`) are **`HIGH`** (which implies `len(filtered_postings) >= 30`, with majority `>= 50%` of individual `MarketInsight` items `HIGH` when insights are present).
    - **`MEDIUM`** requires:
      - `len(filtered_postings) >= 10`, AND
-     - At most half (`<= 50%`) of core analytical dimensions are `LOW` (i.e., at most 1 of 3 core dimensions is `LOW`, so at least a majority of core dimensions are `MEDIUM` or `HIGH`).
-   - **`LOW`** applies in all other cases (including when a strict majority `> 50%` of core dimensions—such as 2 or 3 of Demand, Compensation, and Skills—are `LOW`, or total unique postings `< 10`).
-4. **One-way safety invariant:** `BriefGenerator` may downgrade confidence if narrative checks detect material limitations, but may **never** upgrade `overall_confidence` above `ConfidenceFactors.recommended_baseline_confidence`.
+     - At least two of the three core analytical dimensions (`>= 2/3`) are **`MEDIUM` or `HIGH`** (i.e., at most `1` of `3` core dimensions is `LOW`).
+   - **`LOW`** applies in all other cases (including when `2` or `3` core dimensions are `LOW`, or `len(filtered_postings) < 10`, or degraded modes apply).
+4. **One-way safety invariant:** Narrative generation (`BriefGenerator`) may downgrade confidence if material limitations are detected, but may **never** upgrade `overall_confidence` above `ConfidenceFactors.recommended_baseline_confidence`.
 
 ---
 
@@ -203,6 +201,59 @@ def classify_compensation_consistency(
     if iqr_ratio <= 1.00:
         return "moderate"
     return "weak"
+
+
+def classify_skill_consistency(
+    top_technical_skill_share_of_usable_pct: float | None,
+    usable_postings_count: int,
+    *,
+    description_truncated_pct: float = 0.0,
+    has_material_extraction_caveat: bool = False,
+    has_coherent_recurring_skills: bool = False,
+) -> ConsistencyLevel:
+    """Deterministically evaluate skill consensus across usable postings (D-12).
+
+    Moderate consistency applies when either:
+    1. At least one technical skill appears in >=25.0% but <50.0% of usable postings
+       (or >=50.0% when moderate truncation/extraction caveats apply); OR
+    2. Multiple recurring technical skills form a reasonably coherent pattern
+       (``has_coherent_recurring_skills=True``), even if no individual skill reaches 25.0%.
+    """
+    if (
+        usable_postings_count <= 0
+        or top_technical_skill_share_of_usable_pct is None
+        or description_truncated_pct >= 90.0
+    ):
+        return "weak"
+    if top_technical_skill_share_of_usable_pct >= 50.0:
+        if description_truncated_pct < 70.0 and not has_material_extraction_caveat:
+            return "strong"
+        return "moderate"
+    if top_technical_skill_share_of_usable_pct >= 25.0 or has_coherent_recurring_skills:
+        return "moderate"
+    return "weak"
+
+
+def classify_demand_consistency(
+    employer_coverage_pct: float,
+    timestamp_coverage_pct: float,
+    *,
+    recent_postings_share_pct: float | None = None,
+    has_material_contradiction: bool = False,
+) -> ConsistencyLevel:
+    """Deterministically evaluate demand/employer metadata and age coherence (D-12)."""
+    if (
+        has_material_contradiction
+        or employer_coverage_pct < 40.0
+        or timestamp_coverage_pct < 40.0
+    ):
+        return "weak"
+    coherent_recency = (
+        recent_postings_share_pct is not None and recent_postings_share_pct >= 50.0
+    )
+    if employer_coverage_pct >= 70.0 and timestamp_coverage_pct >= 70.0 and coherent_recency:
+        return "strong"
+    return "moderate"
 
 
 def is_compensation_predicted_heavy(
@@ -336,7 +387,7 @@ def derive_overall_confidence(
 1. **Quantity vs. coverage separation:** `eligible_count=50`, `signal_bearing_count=42` (`84.0%` usable-text coverage), `supporting_count=18`, `consistency="strong"` -> `MEDIUM` (quantity `< 30` prevents `HIGH`, without substituting `42` for `18` or `18` for `42`); conversely, `eligible_count=50`, `signal_bearing_count=15` (`30.0%` identifiable-employer coverage), `supporting_count=15`, `consistency="strong"` -> `LOW` (coverage `< 40%`).
 2. **Quantity boundaries:** `supporting_count=9`, `signal_bearing_count=45` (`90%`) -> `LOW`; `10` at `40.0%` `"moderate"` -> `MEDIUM`; `29` at `80.0%` `"strong"` -> `MEDIUM`; `30` at `70.0%` `"strong"` -> `HIGH`.
 3. **Coverage boundaries:** `supporting_count=30`, `signal_bearing_count=19` out of `50` (`38.0%`) -> `LOW`; `signal_bearing_count=34` out of `50` (`68.0%`) at `supporting_count=30` `"strong"` -> `MEDIUM`; `eligible_count=0` -> `0.0%` / `LOW` without `ZeroDivisionError`.
-4. **Consistency gate & zero-median fallback:** `35` postings, `85%` coverage, `"weak"` dispersion (`>1.0` IQR/median) -> `LOW`; `"moderate"` -> `MEDIUM`; `median_salary = 0.0` (or `None` / `p75 < p25`) -> `classify_compensation_consistency` returns `"weak"` without `ZeroDivisionError` and compensation confidence returns `"LOW"` (never `"strong"`).
+4. **Consistency gate, zero-median fallback & skill-coherence rule:** `35` postings, `85%` coverage, `"weak"` dispersion (`>1.0` IQR/median) -> `LOW`; `"moderate"` -> `MEDIUM`; `median_salary = 0.0` (or `None` / `p75 < p25`) -> `classify_compensation_consistency` returns `"weak"` without `ZeroDivisionError` and compensation confidence returns `"LOW"` (never `"strong"`); `classify_skill_consistency` with top skill `< 25.0%` and `has_coherent_recurring_skills=True` -> `"moderate"` (while `has_coherent_recurring_skills=False` -> `"weak"`).
 5. **Deterministic truncation rules:** `supporting_count=40`, `signal_bearing_count=42` (`84%` coverage), `"strong"`, `insight_kind="skill"`:
    - `description_truncated_pct = 69.9` -> `HIGH` (no truncation cap).
    - `description_truncated_pct = 70.0` or `89.9` -> `MEDIUM` (max `MEDIUM`).
@@ -349,9 +400,9 @@ def derive_overall_confidence(
 8. **Confidence-factor ownership separation:** Brief with `ConfidenceFactors.evidence_quantity=50` where an individual insight has `supporting_postings_count=8` and `signal_bearing_count=45` -> insight receives `LOW` (`8 < 10`), proving `ConfidenceFactors.evidence_quantity` does not inflate individual findings.
 9. **Degraded modes & overall masking check:** `degraded_sparse` (`n=5`) and `degraded_zero` (`n=0`) enforce `overall_confidence="LOW"`; Demand `HIGH` + Skills `HIGH` + Compensation `LOW` -> `overall_confidence="MEDIUM"`; Demand `HIGH` + Skills `LOW` + Compensation `LOW` -> `overall_confidence="LOW"`.
 
-### 7.5 Post-Testing Recalibration Candidates (Future Review Only)
-The baseline implementation uses the deterministic thresholds above without open rule ambiguities. After offline fixtures and live sample runs are evaluated, the following calibration constants may be revisited:
+### 7.5 Post-Validation Recalibration Provision
+Decision **D-12** locks the deterministic calibration thresholds above as the **approved engineering baseline** for Phase 6 (`Tasks 49, 51`), resolving prior blocking ambiguities. After offline integration tests and approved live sample runs are evaluated, the following constants remain eligible for explicit user-approved recalibration (distinct from official Joveo corporate standards):
 1. **Truncation cutoff values (`70.0%` / `90.0%`):** Whether `>= 90.0%` truncated Adzuna snippets prove overly strict if core skills reliably appear in the first 500 characters (e.g., Bangalore probe had `94%` truncated descriptions).
-2. **Compensation IQR dispersion cutoffs (`0.50` / `1.00`):** Exact ratio bounds distinguishing `"strong"`, `"moderate"`, and `"weak"` salary consistency across different geographies/roles.
+2. **Compensation IQR dispersion cutoffs (`0.50` / `1.00`) and skill/demand consistency cutoffs (`50%/25%`, `70%/40%`):** Tuning bounds across diverse geographies/roles.
 3. **Predicted-heavy cutoff (`25.0%`) & core-dimension masking strictness:** Whether `(predicted + unknown) / salary_available > 0.25` or `LOW` compensation capping `overall_confidence` at `MEDIUM` needs adjustment for markets with structurally low disclosure.
 4. **Single-page (`<=50`) vs. multi-page (`>50`) `HIGH` threshold:** Whether `n >= 30` remains practical under the 22-call Adzuna budget (`PRD` §9.4).

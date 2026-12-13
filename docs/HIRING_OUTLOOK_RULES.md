@@ -7,10 +7,10 @@
 | **Document Path** | `docs/HIRING_OUTLOOK_RULES.md` |
 | **Authoritative Sources** | `docs/PRD.md` (§5G, §11, §11.1), `docs/DATA_CONTRACTS.md` (`TalentMarketBrief`), `docs/STATE_SCHEMA.md` (§2.9), `docs/CONFIDENCE_THRESHOLDS.md`, `docs/ARCHITECTURE.md` |
 | **Target Branch** | `develop` |
-| **Status** | Draft — Qualitative Decision Framework (Pre-Implementation Baseline) |
+| **Status** | Approved Engineering Baseline — **Decision D-13 RESOLVED (User approved)** |
 | **Last Updated** | 2026-12-13 |
 
-> **Calibration & Status Disclaimer:** Per `docs/PRD.md` §11.1, exact numerical scoring rules and boundary thresholds for choosing between `FAVOURABLE`, `COMPETITIVE`, and `HARD TO FILL` remain a **pending design decision**. This document specifies a **qualitative, deterministic, evidence-grounded decision hierarchy** and justification rules without inventing numerical cutoffs, scoring weights, or arbitrary posting-count boundaries. No Python code has been implemented yet.
+> **Calibration & Status Disclaimer:** Joveo's PRD (`docs/PRD.md` §11) defines the three standardized Hiring Outlook labels (`FAVOURABLE`, `COMPETITIVE`, `HARD TO FILL`) qualitatively. Under **Decision D-13 (`RESOLVED — User approved`)**, the deterministic observed-sample signal-derivation thresholds (`derive_outlook_signals()`) and classification hierarchy in this document are formally **approved engineering baselines** for Phase 6 (`Task 53`). These signals describe the **observed posting sample only**—not the entire labour market or actual candidate availability—are **not** official Joveo corporate standards, introduce **no** external salary benchmarks, and remain subject to post-validation recalibration (§12). Tasks 49–56 remain unimplemented in Python.
 
 ---
 
@@ -35,7 +35,7 @@ Hiring Outlook evaluation draws strictly from validated state analytics and data
 | Evidence Input | Source Field(s) (`DATA_CONTRACTS` / `STATE_SCHEMA`) | What It Signals & Integrity Constraint |
 | --- | --- | --- |
 | **Relevant analysed posting volume** | `DemandStats.analysed_postings_count` (`len(filtered_postings)`), `analysis_mode` | Measures observed active demand in the cleaned sample. **Never** treat Adzuna's raw index `api_total_count` (`count`) as analysed posting volume (`PRD` §9.3). |
-| **Employer competition & concentration** | `DemandStats.top_employers`, `missing_company_count`, `DemandStats.newest_posting_at` / `oldest_posting_at` | Indicates whether many distinct active employers are chasing the same talent profile vs. demand concentrated in few firms or stale postings. |
+| **Employer competition & concentration** | `DemandStats.top_employers`, `missing_company_count`, `DemandStats.newest_posting_at` / `oldest_posting_at` | Measures **employer competition** across distinct identifiable hiring firms in the **observed posting sample** (not candidate competition or actual labour supply), indicating whether many active employers are pursuing the same profile vs. demand concentrated in a few employers. |
 | **Salary levels, dispersion & disclosed coverage** | `CompensationStats.median_salary`, `p25_salary`, `p75_salary`, `disclosure_pct`, `disclosed_salary_count` | Indicates pay competitiveness and spread (narrow standard band vs. wide/premium dispersion). Missing salary data must **never** be interpreted as low pay. |
 | **Predicted vs. disclosed salary distinction** | `CompensationStats.predicted_salary_count`, `predicted_share_pct`, `unknown_classification_salary_count`, `salary_basis_note` | Prevents predicted pay (`salary_is_predicted=True`, e.g., `92%` in US Austin probe) or unknown metadata from being treated as verified employer-disclosed budgets. |
 | **Skill requirements, frequency & specialization signals** | `TalentMarketBrief.skills` (`NormalizedSkillFrequency`), `normalized_skill_counts` | Reveals **employer demand**—distinguishing widely common skill sets from specialized, uncommon, or stacked requirements. Job postings alone cannot directly prove candidate supply scarcity, and low skill frequency or low overlap across postings does **not** independently prove scarce talent. |
@@ -166,12 +166,25 @@ QualitativeLevel = Literal["low", "moderate", "high", "unknown"]
 PayPressureLevel = Literal["standard", "competitive_spread", "premium_or_wide", "unknown"]
 
 
+### 9.1 Approved Deterministic Signal Derivation (`Decision D-13 — RESOLVED: User approved`)
+
+All `OutlookSignals` fields are computed strictly from the **observed posting sample** (`DemandStats`, `CompensationStats`, normalized `skills`, and usable coverage metadata)—describing observed employer demand and pay dispersion, **never** the entire labour market or actual candidate availability, and **never** consulting external salary benchmarks or predicted salaries (`salary_is_predicted=True`):
+
+| Signal | Deterministic Derivation Rule (`D-13`) |
+| --- | --- |
+| **`demand_pressure`** | **`high`**: `analysed_postings_count >= 30` AND `recent_postings_share_pct >= 70.0%`<br>**`moderate`**: `analysed_postings_count >= 10` AND `recent_postings_share_pct >= 40.0%` (and not high)<br>**`low`**: below moderate criteria (including unavailable/insufficient recency coverage) |
+| **`employer_competition`** | Evaluates **employer competition** (distinct hiring employers chasing the profile, distinct from candidate competition):<br>**`high`**: `identifiable_employers >= 5` AND `top_employer_share_pct <= 20.0%`<br>**`moderate`**: `identifiable_employers >= 3` AND `top_employer_share_pct <= 40.0%` (and not high)<br>**`low`**: below moderate criteria |
+| **`skill_specialization_signal`** | Uses primary normalized **technical** skills only (`TalentMarketBrief.skills`, excluding soft skills under `D-03`):<br>**`high`**: `>= 2` distinct technical skills each occur in `>= 20.0%` of analysed postings, with sufficient usable extraction evidence<br>**`moderate`**: `>= 1` technical skill occurs in `>= 20.0%`, with usable extraction evidence, when `high` criteria are not met<br>**`low`**: no technical skill reaches `20.0%`, or extraction evidence is insufficient |
+| **`compensation_pressure`** | Uses **strictly employer-disclosed, closed-range (`D-05`, `D-10`)** compensation statistics—**never** predicted or unknown-classification salaries:<br>**`premium_or_wide`**: valid quartiles & `median_salary > 0` AND `(p75_salary - p25_salary) / median_salary > 1.00`<br>**`competitive_spread`**: valid quartiles & `median_salary > 0` AND `0.50 < (p75_salary - p25_salary) / median_salary <= 1.00`<br>**`standard`**: valid quartiles & `median_salary > 0` AND `(p75_salary - p25_salary) / median_salary <= 0.50`<br>**`unknown`**: unavailable/invalid quartiles, `median_salary <= 0`, or insufficient eligible disclosed salary evidence |
+| **`has_positive_evidence_of_abundance`** | **`True` ONLY when all 6 conditions hold:** (1) `analysed_postings_count >= 30`, (2) `identifiable_employers >= 5`, (3) `employer_competition == "low"`, (4) `demand_pressure == "low"`, (5) `skill_specialization_signal == "low"`, AND (6) skill and employer evidence is sufficiently complete (`employer_coverage_pct >= 40.0%` and `usable_skill_coverage_pct >= 40.0%`, non-degraded). **Otherwise `False`.** |
+
+```python
 @dataclass(frozen=True)
 class OutlookSignals:
-    """Qualitative evidence profile derived deterministically before brief synthesis.
+    """Observed-sample evidence profile derived deterministically under Decision D-13.
 
-    Exact numeric thresholds mapping raw DemandStats / CompensationStats / skills
-    into these qualitative levels remain a Pending Design Decision (PRD Section 11.1).
+    Signals characterize the observed job-posting sample only—not the broader
+    labour market or actual candidate availability.
     """
 
     analysis_mode: AnalysisMode
@@ -182,6 +195,122 @@ class OutlookSignals:
     compensation_pressure: PayPressureLevel
     has_verified_disclosed_pay: bool
     has_positive_evidence_of_abundance: bool
+
+
+def derive_outlook_signals(
+    *,
+    analysis_mode: AnalysisMode,
+    overall_confidence: ConfidenceLevel,
+    analysed_postings_count: int,
+    recent_postings_share_pct: float | None,
+    identifiable_employers_count: int,
+    top_employer_share_pct: float | None,
+    employer_coverage_pct: float,
+    technical_skill_shares_pct: list[float],
+    usable_skill_coverage_pct: float,
+    usable_skill_postings_count: int,
+    p25_salary: float | None,
+    median_salary: float | None,
+    p75_salary: float | None,
+    verified_disclosed_salary_count: int,
+    min_disclosed_for_band: int = 3,
+) -> OutlookSignals:
+    """Deterministically map Phase 5 stats to OutlookSignals under Decision D-13."""
+    # 1. Demand pressure
+    if (
+        analysed_postings_count >= 30
+        and recent_postings_share_pct is not None
+        and recent_postings_share_pct >= 70.0
+    ):
+        demand_pressure: QualitativeLevel = "high"
+    elif (
+        analysed_postings_count >= 10
+        and recent_postings_share_pct is not None
+        and recent_postings_share_pct >= 40.0
+    ):
+        demand_pressure = "moderate"
+    else:
+        demand_pressure = "low"
+
+    # 2. Employer competition (dispersed hiring demand across distinct employers)
+    if (
+        identifiable_employers_count >= 5
+        and top_employer_share_pct is not None
+        and top_employer_share_pct <= 20.0
+    ):
+        employer_competition: QualitativeLevel = "high"
+    elif (
+        identifiable_employers_count >= 3
+        and top_employer_share_pct is not None
+        and top_employer_share_pct <= 40.0
+    ):
+        employer_competition = "moderate"
+    else:
+        employer_competition = "low"
+
+    # 3. Skill specialization (normalized technical skills only; D-03)
+    sufficient_skill_evidence = (
+        analysed_postings_count > 0
+        and usable_skill_postings_count >= 10
+        and usable_skill_coverage_pct >= 40.0
+    )
+    if not sufficient_skill_evidence:
+        skill_specialization: QualitativeLevel = "low"
+    else:
+        skills_at_20pct = sum(1 for share in technical_skill_shares_pct if share >= 20.0)
+        if skills_at_20pct >= 2:
+            skill_specialization = "high"
+        elif skills_at_20pct >= 1:
+            skill_specialization = "moderate"
+        else:
+            skill_specialization = "low"
+
+    # 4. Compensation pressure (disclosed-only closed ranges; D-05, D-10)
+    has_valid_disclosed_quartiles = (
+        verified_disclosed_salary_count >= min_disclosed_for_band
+        and median_salary is not None
+        and p25_salary is not None
+        and p75_salary is not None
+        and median_salary > 0.0
+        and p75_salary >= p25_salary
+    )
+    if not has_valid_disclosed_quartiles:
+        compensation_pressure: PayPressureLevel = "unknown"
+    else:
+        assert median_salary is not None and p25_salary is not None and p75_salary is not None
+        iqr_ratio = (p75_salary - p25_salary) / median_salary
+        if iqr_ratio > 1.00:
+            compensation_pressure = "premium_or_wide"
+        elif iqr_ratio > 0.50:
+            compensation_pressure = "competitive_spread"
+        else:
+            compensation_pressure = "standard"
+
+    # 5. Affirmative positive evidence of abundance (all 6 required for FAVOURABLE eligibility)
+    sufficient_completeness = (
+        employer_coverage_pct >= 40.0 and usable_skill_coverage_pct >= 40.0
+    )
+    positive_abundance = (
+        analysis_mode != "degraded_zero"
+        and analysed_postings_count >= 30
+        and identifiable_employers_count >= 5
+        and employer_competition == "low"
+        and demand_pressure == "low"
+        and skill_specialization == "low"
+        and sufficient_completeness
+    )
+
+    return OutlookSignals(
+        analysis_mode=analysis_mode,
+        overall_confidence=overall_confidence,
+        demand_pressure=demand_pressure,
+        employer_competition=employer_competition,
+        skill_specialization_signal=skill_specialization,
+        compensation_pressure=compensation_pressure,
+        has_verified_disclosed_pay=has_valid_disclosed_quartiles,
+        has_positive_evidence_of_abundance=positive_abundance,
+    )
+```
 
 
 def classify_hiring_outlook(signals: OutlookSignals) -> HiringOutlook:
@@ -334,9 +463,8 @@ def build_outlook_justification(
 
 ---
 
-## 12. Open Calibration Decisions
+## 12. Post-Validation Recalibration Provision
 
-Per `PRD` §11.1, the following quantitative calibration details are intentionally **Decision pending** and are not invented here:
-1. **Signal-derivation boundaries:** Exact numerical rules mapping `DemandStats` (analysed volume, employer concentration ratio, recency share), `CompensationStats` (IQR dispersion, median vs. regional baseline), and `NormalizedSkillFrequency` (skill concentration vs. long-tail fragmentation) into `OutlookSignals` (`"low"`, `"moderate"`, `"high"`).
-2. **Multi-market normalization:** How `demand_pressure` and `employer_competition` scale across vastly different market sizes (e.g., Tier-1 metro vs. Tier-2 city) once multi-market sample runs are evaluated.
-3. **Stakeholder preference on `degraded_zero` fallback label:** Whether `COMPETITIVE` as the conservative neutral fallback for `0`-result briefs meets Joveo CSM advisory expectations after reviewing sample runs.
+Under **Decision D-13 (`RESOLVED — User approved`)**, the quantitative signal-derivation boundaries (`derive_outlook_signals()`) above are formally approved engineering baselines for Phase 6 (`Task 53`), resolving prior `PRD` §11.1 / §16.2 pending ambiguity without inventing external benchmarks. Following live sample evaluation, the following calibration refinements remain eligible for explicit user-approved updates:
+1. **Multi-market normalization:** Tuning `demand_pressure` and `employer_competition` cutoffs across vastly different market sizes (e.g., Tier-1 metro vs. Tier-2 city) once multi-market sample runs are evaluated.
+2. **Minimum usable skill / disclosed sample tuning:** Revisiting usable extraction coverage interactions (e.g., `>=90%` snippet truncation behavior) and `degraded_zero` advisory wording based on stakeholder review.
