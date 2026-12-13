@@ -437,14 +437,15 @@ def test_graph_runs_clear_request_through_search_planner_and_persists_plan() -> 
                 "location": "Bangalore",
                 "seniority": "Mid-level",
                 "currency": "INR",
-            }
+            },
+            "is_sufficient_postings": True,
         }
     )
 
     result = invoke_with_thread(graph, initial, thread_id="task36-clear-thread")
     saved = get_thread_state(graph, thread_id="task36-clear-thread")
 
-    assert result["run_status"] == "degraded_completed"
+    assert result["run_status"] == "completed"
     assert result["is_fatal_error"] is False
     plan = result["search_plan"]
     assert isinstance(plan, SearchPlan)

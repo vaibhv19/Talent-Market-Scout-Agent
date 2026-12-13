@@ -22,6 +22,7 @@ from talent_scout.nodes.job_fetcher import (
 )
 from talent_scout.nodes.post_filter import post_filter_node
 from talent_scout.nodes.request_intake import request_intake_node
+from talent_scout.nodes.search_broadener import search_broadener_node
 from talent_scout.nodes.search_planner import (
     build_deterministic_search_plan,
     generate_search_plan_with_llm,
@@ -49,5 +50,6 @@ __all__ = [
     "normalize_clarification_resume_payload",
     "post_filter_node",
     "request_intake_node",
+    "search_broadener_node",
     "search_planner_node",
 ]

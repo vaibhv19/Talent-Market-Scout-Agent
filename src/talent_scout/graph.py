@@ -26,6 +26,7 @@ from talent_scout.nodes.clarity_evaluator import clarity_evaluator_node
 from talent_scout.nodes.job_fetcher import job_fetcher_node, make_job_fetcher_node
 from talent_scout.nodes.post_filter import post_filter_node
 from talent_scout.nodes.request_intake import request_intake_node
+from talent_scout.nodes.search_broadener import search_broadener_node
 from talent_scout.nodes.search_planner import search_planner_node
 from talent_scout.schemas.state import AgentState
 from talent_scout.services.sufficiency import MAX_BROADENING_RETRIES
@@ -71,14 +72,6 @@ def search_approval_stub(state: AgentState) -> dict[str, object]:
     if state["plan_approved"] is False:
         updates["run_status"] = "cancelled"
     return updates
-
-
-def search_broadener_stub(state: AgentState) -> dict[str, object]:
-    """Stub for ``search_broadener`` (Task 43): advances bounded ``retry_count`` (max 2)."""
-    return {
-        "current_stage": "search_broadener",
-        "retry_count": state["retry_count"] + 1,
-    }
 
 
 def skill_extractor_stub(state: AgentState) -> dict[str, object]:
@@ -235,6 +228,20 @@ def route_after_post_filter(
     return "brief_generator"
 
 
+def route_after_search_broadener(
+    state: AgentState,
+) -> Literal["__end__", "job_fetcher", "skill_extractor", "brief_generator"]:
+    """Continue to ``job_fetcher`` with a widened plan or halt early into degraded/fatal exit."""
+    if not isinstance(state, Mapping):
+        raise TypeError(f"AgentState must be a mapping, got {type(state).__name__}.")
+    if state.get("is_fatal_error") is True:
+        return END
+    if state.get("degraded_mode") is True:
+        filtered = state.get("filtered_postings", ())
+        return "skill_extractor" if len(filtered) > 0 else "brief_generator"
+    return "job_fetcher"
+
+
 # ---------------------------------------------------------------------------
 # Graph Factory, Compilation & Thread-Scoped Execution (Tasks 28-29)
 # ---------------------------------------------------------------------------
@@ -266,7 +273,7 @@ def build_graph(
     builder.add_node("search_approval", search_approval_stub)
     builder.add_node("job_fetcher", active_job_fetcher)
     builder.add_node("post_filter", post_filter_node)
-    builder.add_node("search_broadener", search_broadener_stub)
+    builder.add_node("search_broadener", search_broadener_node)
     builder.add_node("skill_extractor", skill_extractor_stub)
     builder.add_node("analytics", analytics_stub)
     builder.add_node("brief_generator", brief_generator_stub)
@@ -326,7 +333,16 @@ def build_graph(
             "brief_generator": "brief_generator",
         },
     )
-    builder.add_edge("search_broadener", "job_fetcher")
+    builder.add_conditional_edges(
+        "search_broadener",
+        route_after_search_broadener,
+        {
+            END: END,
+            "job_fetcher": "job_fetcher",
+            "skill_extractor": "skill_extractor",
+            "brief_generator": "brief_generator",
+        },
+    )
     builder.add_edge("skill_extractor", "analytics")
     builder.add_edge("analytics", "brief_generator")
     builder.add_edge("brief_generator", "report_renderer")
