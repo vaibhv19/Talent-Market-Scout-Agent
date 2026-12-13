@@ -1,5 +1,6 @@
 """Schema contracts and LangGraph state definitions for Talent Market Scout."""
 
+from talent_scout.schemas.analytics import NormalizedSkillFrequency
 from talent_scout.schemas.clarity import ClarityAssessment
 from talent_scout.schemas.posting import (
     SALARY_PERIOD_VALUES,
@@ -78,6 +79,7 @@ __all__ = [
     "HiringOutlookLabel",
     "HiringRequest",
     "NormalizedSkillCount",
+    "NormalizedSkillFrequency",
     "PostingRecord",
     "PostingRecordSnapshot",
     "PostingRecordState",
