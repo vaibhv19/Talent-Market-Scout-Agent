@@ -463,6 +463,10 @@ def test_initial_rendering_and_zero_api_calls(monkeypatch: pytest.MonkeyPatch) -
     assert "SESSION STATUS" not in sidebar_md
     assert "DATA ATTRIBUTION" not in sidebar_md
     assert len(at.sidebar.button) >= 1
+    assert len(at.sidebar.checkbox) == 1
+    assert at.sidebar.checkbox[0].label == "Review search plan before fetching"
+    assert at.sidebar.checkbox[0].value is True
+    assert at.session_state["ui_plan_approval_enabled"] is True
     assert [b.label for b in at.main.button] == ["Run Market Scout"]
     assert not any("Starter examples" in cap.value for cap in at.main.caption)
     assert len(at.tabs) == 0
@@ -920,6 +924,22 @@ def test_end_to_end_real_runner_with_offline_mock_nodes(
         at.text_input(key="clarify_q_3").set_value("Senior")
     at.form_submit_button[0].click().run()
 
+    # Gate 1 complete -> Gate 2: search_approval interrupt on the same thread
+    assert not at.exception
+    assert at.session_state["ui_run_status"] == "awaiting_plan_approval"
+    assert at.session_state["ui_thread_id"] == thread_id
+    snap2 = real_runner.inspect_state(thread_id=thread_id)
+    assert "search_approval" in snap2.next
+    assert at.text_input(key="plan_country_code_readonly").value == "US"
+    assert at.text_input(key="plan_country_code_readonly").disabled is True
+
+    # Edit recency window and approve Gate 2
+    at.number_input(key="plan_max_days_old").set_value(14)
+    approve_btn = next(
+        btn for btn in at.form_submit_button if btn.label == "Approve & Fetch Postings"
+    )
+    approve_btn.click().run()
+
     assert not at.exception
     assert at.session_state["ui_run_status"] == "completed"
     assert at.session_state["ui_thread_id"] == thread_id
@@ -927,3 +947,226 @@ def test_end_to_end_real_runner_with_offline_mock_nodes(
     assert last_res["market_brief"].role == "Software Engineer"
     assert last_res["market_brief"].location == "Austin, TX"
     assert json.loads(last_res["brief_json"])["demand_and_volume"]["analysed_postings_count"] == 12
+    assert any(
+        "[plan_modification]" in a
+        for a in last_res["market_brief"].run_notes.assumptions
+    )
+
+
+def _plan_approval_interrupt_result(
+    *,
+    primary_query: str = "rust developer",
+    location_filter: str = "Bangalore",
+    country_code: str = "in",
+    constraints: dict[str, Any] | None = None,
+) -> BriefExecutionResult:
+    return BriefExecutionResult(
+        thread_id="t-plan",
+        interrupted=True,
+        interrupt_payload={
+            "interrupt_type": "search_plan_approval",
+            "plan_approval_required": True,
+            "message": (
+                "Review planned Adzuna search before fetching live postings. "
+                "No Adzuna API requests have been made yet."
+            ),
+            "why_parameters": f"Targeting role '{primary_query}' in '{location_filter}', mapped to Adzuna endpoint '{country_code}'.",
+            "api_requests_made": 0,
+            "search_plan": {
+                "primary_query": primary_query,
+                "title_variants": [primary_query.title()],
+                "country_code": country_code,
+                "location_filter": location_filter,
+                "max_days_old": None,
+                "target_posting_count": 50,
+                "results_per_page": 50,
+                "work_mode_filter": None,
+                "seniority_filter": None,
+                "broadening_attempt": 0,
+                "broadening_strategy": None,
+            },
+            "constraints": constraints or {},
+        },
+        state={"run_status": "awaiting_plan_approval", "api_requests_made": 0},
+        market_brief=None,
+        brief_json=None,
+        brief_markdown=None,
+    )
+
+
+def test_plan_approval_toggle_off_passes_false_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    brief = _make_sample_brief()
+    runner = FakeRunner(next_start_result=_completed_result(brief))
+    _patch_runner(monkeypatch, runner)
+
+    at = AppTest.from_file(APP_FILE).run()
+    at.checkbox(key="sidebar_plan_approval_toggle").uncheck().run()
+    assert at.session_state["ui_plan_approval_enabled"] is False
+
+    at.text_input(key="intake_role").set_value("Data Analyst")
+    at.text_input(key="intake_location").set_value("Bangalore")
+    at.form_submit_button[0].click().run()
+
+    assert len(runner.start_calls) == 1
+    assert runner.start_calls[0]["initial_overrides"] == {"plan_approval_enabled": False}
+    assert at.session_state["ui_run_status"] == "completed"
+
+
+def test_plan_approval_invalid_edit_rejected_locally_and_valid_edit_resumes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    brief = _make_sample_brief(role="Rust Developer", location="Bangalore")
+    runner = FakeRunner(
+        next_start_result=_plan_approval_interrupt_result(
+            constraints={
+                "lock_location": True,
+                "lock_exact_tech_or_role": True,
+                "lock_work_mode": False,
+                "required_keywords": ["rust"],
+                "required_work_mode": None,
+            }
+        ),
+        next_resume_result=_completed_result(brief, api_requests_made=1),
+    )
+    _patch_runner(monkeypatch, runner)
+
+    at = AppTest.from_file(APP_FILE).run()
+    thread_id = at.session_state["ui_thread_id"]
+    at.text_input(key="intake_role").set_value("Rust Developer")
+    at.text_input(key="intake_location").set_value("Bangalore")
+    at.form_submit_button[0].click().run()
+
+    assert at.session_state["ui_run_status"] == "awaiting_plan_approval"
+    assert any("No Adzuna API requests have been made yet." in m.value for m in at.markdown)
+    assert at.text_input(key="plan_country_code_readonly").disabled is True
+    assert at.text_input(key="plan_location_filter").disabled is True
+
+    # Set checkpoint state to search_approval for resume inspection
+    runner.snapshot_next = ("search_approval",)
+    runner.snapshot_values = {"role": "Rust Developer", "location": "Bangalore"}
+
+    # Invalid edit: strip mandatory keyword 'rust' -> rejected with 0 resume calls
+    at.text_input(key="plan_primary_query").set_value("backend developer")
+    approve_btn = next(
+        btn for btn in at.form_submit_button if btn.label == "Approve & Fetch Postings"
+    )
+    approve_btn.click().run()
+    assert len(runner.resume_calls) == 0
+    assert any("mandatory keyword" in err.value for err in at.error)
+
+    # Valid edit preserving 'rust' and selecting target count 25
+    at.text_input(key="plan_primary_query").set_value("senior rust developer")
+    at.number_input(key="plan_max_days_old").set_value(30)
+    at.number_input(key="plan_target_count").set_value(25)
+    approve_btn = next(
+        btn for btn in at.form_submit_button if btn.label == "Approve & Fetch Postings"
+    )
+    approve_btn.click().run()
+
+    assert len(runner.resume_calls) == 1
+    assert runner.resume_calls[0]["thread_id"] == thread_id
+    payload = runner.resume_calls[0]["resume_payload"]
+    assert payload["approved"] is True
+    assert payload["edited_plan"]["primary_query"] == "senior rust developer"
+    assert payload["edited_plan"]["max_days_old"] == 30
+    assert payload["edited_plan"]["target_posting_count"] == 25
+    assert payload["edited_plan"]["results_per_page"] == 25
+    assert payload["edited_plan"]["country_code"] == "in"
+    assert at.session_state["ui_run_status"] == "completed"
+
+
+def test_plan_approval_cancel_spends_zero_api_calls_and_allows_reset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cancelled_result = BriefExecutionResult(
+        thread_id="t-plan",
+        interrupted=False,
+        interrupt_payload=None,
+        state={"run_status": "cancelled", "api_requests_made": 0},
+        market_brief=None,
+        brief_json=None,
+        brief_markdown=None,
+    )
+    runner = FakeRunner(
+        next_start_result=_plan_approval_interrupt_result(),
+        next_resume_result=cancelled_result,
+    )
+    _patch_runner(monkeypatch, runner)
+
+    at = AppTest.from_file(APP_FILE).run()
+    thread_id = at.session_state["ui_thread_id"]
+    at.text_input(key="intake_role").set_value("Rust Developer")
+    at.text_input(key="intake_location").set_value("Bangalore")
+    at.form_submit_button[0].click().run()
+
+    runner.snapshot_next = ("search_approval",)
+    runner.snapshot_values = {"role": "Rust Developer", "location": "Bangalore"}
+
+    cancel_btn = next(
+        btn
+        for btn in at.form_submit_button
+        if btn.label == "Cancel Search (Spend 0 Adzuna Calls)"
+    )
+    cancel_btn.click().run()
+
+    assert len(runner.resume_calls) == 1
+    assert runner.resume_calls[0]["thread_id"] == thread_id
+    assert runner.resume_calls[0]["resume_payload"] == {"approved": False}
+    assert at.session_state["ui_run_status"] == "cancelled"
+    assert "Search Cancelled" in [t.value for t in at.title]
+    assert any(
+        "Search cancelled before retrieval. 0 Adzuna API calls used." in m.value
+        for m in at.markdown
+    )
+
+    at.button(key="cancelled_reset_btn").click().run()
+    assert at.session_state["ui_run_status"] == "initialized"
+    assert at.session_state["ui_thread_id"] != thread_id
+
+
+def test_plan_approval_duplicate_resume_and_lost_checkpoint_guards(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner = FakeRunner(next_start_result=_plan_approval_interrupt_result())
+    _patch_runner(monkeypatch, runner)
+
+    at = AppTest.from_file(APP_FILE).run()
+    first_thread = at.session_state["ui_thread_id"]
+    at.text_input(key="intake_role").set_value("Rust Developer")
+    at.text_input(key="intake_location").set_value("Bangalore")
+    at.form_submit_button[0].click().run()
+
+    runner.snapshot_next = ("search_approval",)
+    runner.snapshot_values = {"role": "Rust Developer", "location": "Bangalore"}
+
+    # Duplicate-resume idempotency guard blocks second resume for same interrupt_id
+    at.session_state["ui_resumed_interrupt_id"] = at.session_state["ui_active_interrupt_id"]
+    approve_btn = next(
+        btn for btn in at.form_submit_button if btn.label == "Approve & Fetch Postings"
+    )
+    approve_btn.click().run()
+    assert len(runner.resume_calls) == 0
+
+    # Non-paused snapshot.next guard blocks resume
+    at.session_state["ui_resumed_interrupt_id"] = None
+    runner.snapshot_next = ()
+    approve_btn = next(
+        btn for btn in at.form_submit_button if btn.label == "Approve & Fetch Postings"
+    )
+    approve_btn.click().run()
+    assert len(runner.resume_calls) == 0
+
+    # Sidebar New Search asks for confirmation mid-plan-approval
+    at.button(key="sidebar_new_search").click().run()
+    assert at.session_state["ui_confirm_reset"] is True
+    at.button(key="sidebar_keep_search").click().run()
+    assert at.session_state["ui_confirm_reset"] is False
+
+    # Lost MemorySaver checkpoint resets gracefully
+    runner.snapshot_values = {}
+    at.run()
+    assert at.session_state["ui_run_status"] == "initialized"
+    assert at.session_state["ui_thread_id"] != first_thread
+    assert any("expired after an app restart" in m.value for m in at.markdown)

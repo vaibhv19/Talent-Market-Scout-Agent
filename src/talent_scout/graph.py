@@ -30,10 +30,16 @@ from talent_scout.nodes.job_fetcher import job_fetcher_node, make_job_fetcher_no
 from talent_scout.nodes.post_filter import post_filter_node
 from talent_scout.nodes.report_renderer import report_renderer_node
 from talent_scout.nodes.request_intake import request_intake_node
+from talent_scout.nodes.search_approval import (
+    normalize_plan_approval_resume_payload,
+    search_approval_node,
+)
 from talent_scout.nodes.search_broadener import search_broadener_node
 from talent_scout.nodes.search_planner import search_planner_node
 from talent_scout.nodes.skill_extractor import make_skill_extractor_node, skill_extractor_node
+from talent_scout.schemas.search import SearchPlan
 from talent_scout.schemas.state import AgentState
+from talent_scout.services.filtering import extract_essential_constraints
 from talent_scout.services.sufficiency import MAX_BROADENING_RETRIES
 
 WORKFLOW_NODE_NAMES: tuple[str, ...] = (
@@ -83,19 +89,6 @@ def build_checkpoint_serializer() -> JsonPlusSerializer:
 def build_memory_checkpointer() -> MemorySaver:
     """Create a fresh ``MemorySaver`` configured with ``ALLOWED_CHECKPOINT_MSGPACK_MODULES``."""
     return MemorySaver(serde=build_checkpoint_serializer())
-
-
-# ---------------------------------------------------------------------------
-# Lightweight Deterministic Stub Nodes (Task 28; Tasks 30-36 nodes wired below)
-# ---------------------------------------------------------------------------
-
-
-def search_approval_stub(state: AgentState) -> dict[str, object]:
-    """Stub for optional ``search_approval`` (FR-25 / Task 68): honors ``plan_approved``."""
-    updates: dict[str, object] = {"current_stage": "search_approval"}
-    if state["plan_approved"] is False:
-        updates["run_status"] = "cancelled"
-    return updates
 
 
 # ---------------------------------------------------------------------------
@@ -283,7 +276,7 @@ def build_graph(
     builder.add_node("clarity_evaluator", clarity_evaluator_node)
     builder.add_node("clarification", clarification_node)
     builder.add_node("search_planner", search_planner_node)
-    builder.add_node("search_approval", search_approval_stub)
+    builder.add_node("search_approval", search_approval_node)
     builder.add_node("job_fetcher", active_job_fetcher)
     builder.add_node("post_filter", post_filter_node)
     builder.add_node("search_broadener", search_broadener_node)
@@ -521,4 +514,53 @@ def resume_clarification(
     questions = snapshot.values.get("clarification_questions", ())
     normalized_answers = normalize_clarification_resume_payload(answers, questions)
     result = compiled_graph.invoke(Command(resume=normalized_answers), config=resolved_config)
+    return cast(AgentState, result)
+
+
+def resume_search_approval(
+    compiled_graph: CompiledStateGraph,
+    decision: Mapping[str, object],
+    *,
+    thread_id: str | None = None,
+    config: RunnableConfig | Mapping[str, object] | None = None,
+) -> AgentState:
+    """Resume an interrupted ``search_approval`` checkpoint via ``Command(resume=...)``.
+
+    Requires an active checkpointer, a valid ``thread_id`` paused at ``search_approval``,
+    and a valid approval/edit or cancellation payload before re-entering the graph.
+    """
+    _require_checkpointer(compiled_graph)
+    resolved_config = _resolve_thread_config(thread_id=thread_id, config=config)
+    snapshot = compiled_graph.get_state(resolved_config)
+    if not snapshot.values or "search_approval" not in snapshot.next:
+        raise ValueError(
+            "Cannot resume search approval: thread is not currently paused at 'search_approval'."
+        )
+
+    raw_plan = snapshot.values.get("search_plan")
+    original_plan = (
+        raw_plan
+        if isinstance(raw_plan, SearchPlan)
+        else SearchPlan.model_validate(raw_plan)
+    )
+    effective_role = (snapshot.values.get("effective_role") or snapshot.values.get("role") or "").strip()
+    constraints = extract_essential_constraints(
+        role=effective_role,
+        additional_requirements=snapshot.values.get("additional_requirements"),
+        work_mode=snapshot.values.get("work_mode"),
+        clarification_answers=snapshot.values.get("clarification_answers"),
+    )
+    expected_retry = int(snapshot.values.get("retry_count") or 0)
+    normalized = normalize_plan_approval_resume_payload(
+        decision,
+        original_plan,
+        expected_retry_count=expected_retry,
+        constraints=constraints,
+    )
+    resume_payload: dict[str, object] = (
+        {"approved": False}
+        if not normalized.approved
+        else {"approved": True, "edited_plan": normalized.updated_plan.model_dump()}
+    )
+    result = compiled_graph.invoke(Command(resume=resume_payload), config=resolved_config)
     return cast(AgentState, result)

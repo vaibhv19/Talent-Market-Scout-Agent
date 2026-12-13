@@ -192,6 +192,14 @@ def build_run_notes(
             f"[search_planner] Resolved Adzuna country endpoint: country={country_code.strip().lower()!r}.",
         )
 
+    for raw_mod in state.get("plan_modifications") or ():
+        if isinstance(raw_mod, str) and raw_mod.strip():
+            _append_unique_redacted(
+                assumptions,
+                seen_assumptions,
+                f"[plan_modification] {raw_mod.strip()}",
+            )
+
     data_limitations: list[str] = []
     seen_limitations: set[str] = set()
 

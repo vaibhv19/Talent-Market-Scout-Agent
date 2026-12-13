@@ -16,11 +16,14 @@ import pandas as pd
 from pydantic import ValidationError
 import streamlit as st
 
+from talent_scout.nodes.search_approval import normalize_plan_approval_resume_payload
 from talent_scout.schemas.brief import (
     INSUFFICIENT_DISCLOSED_SALARY_TEXT,
     TalentMarketBrief,
 )
-from talent_scout.schemas.request import HiringRequest
+from talent_scout.schemas.request import HiringRequest, WorkMode
+from talent_scout.schemas.search import D04_MAX_RESULTS_PER_PAGE, SearchPlan
+from talent_scout.services.filtering import EssentialConstraints
 from talent_scout.services.renderer import build_brief_slug
 from talent_scout.services.sufficiency import (
     MAX_BROADENING_RETRIES,
@@ -182,6 +185,7 @@ _SIDEBAR_STATUS_MAP: dict[str, tuple[str, Literal["positive", "warning", "alert"
     "initialized": ("Ready", "neutral"),
     "running": ("Processing", "info"),
     "awaiting_clarification": ("Waiting for Input", "info"),
+    "awaiting_plan_approval": ("Awaiting Plan Review", "info"),
     "completed": ("Completed", "positive"),
     "degraded_completed": ("Completed", "positive"),
     "failed": ("Error", "alert"),
@@ -193,19 +197,22 @@ def render_sidebar(
     *,
     run_status: str,
     confirm_reset: bool,
-) -> Literal["none", "reset", "ask_confirm", "cancel_confirm"]:
-    """Render the simplified utility sidebar per Task 24 & user simplification feedback."""
+    plan_approval_enabled: bool = True,
+) -> tuple[Literal["none", "reset", "ask_confirm", "cancel_confirm"], bool]:
+    """Render the simplified utility sidebar per Task 24 & Task 68."""
     action: Literal["none", "reset", "ask_confirm", "cancel_confirm"] = "none"
     status_label, status_tone = _SIDEBAR_STATUS_MAP.get(run_status, ("Ready", "neutral"))
+    mid_interrupt = run_status in ("awaiting_clarification", "awaiting_plan_approval")
+    toggle_disabled = run_status in ("running", "awaiting_clarification", "awaiting_plan_approval")
 
     with st.sidebar:
         st.markdown("### Talent Market Scout")
         st.caption("Market Intelligence")
         st.markdown(badge_html(status_label, status_tone), unsafe_allow_html=True)
 
-        if confirm_reset and run_status == "awaiting_clarification":
+        if confirm_reset and mid_interrupt:
             st.warning(
-                "A clarification session is active. Confirm to discard the current search."
+                "An active review step is paused. Confirm to discard the current search."
             )
             col_confirm, col_keep = st.columns(2)
             with col_confirm:
@@ -216,23 +223,33 @@ def render_sidebar(
                     action = "cancel_confirm"
         else:
             if st.button("New Search", key="sidebar_new_search", width="stretch"):
-                if run_status == "awaiting_clarification":
+                if mid_interrupt:
                     action = "ask_confirm"
                 else:
                     action = "reset"
 
         st.divider()
+        review_enabled = st.checkbox(
+            "Review search plan before fetching",
+            value=plan_approval_enabled,
+            key="sidebar_plan_approval_toggle",
+            disabled=toggle_disabled,
+            help="Pause after search planning so you can inspect, edit, approve, or cancel before calling Adzuna.",
+        )
+
+        st.divider()
         st.caption("Job data via Adzuna")
 
-    return action
+    return action, bool(review_enabled)
 
 
 def render_stage_stepper(run_status: str) -> None:
-    """Render the Task 67 progressive stage stepper (Task 68 Plan gate omitted here)."""
+    """Render the progressive stage stepper including the FR-25 Plan review stage."""
     if run_status == "initialized":
         steps: list[tuple[str, Literal["done", "active", "pending", "alert"]]] = [
             ("Intake", "active"),
             ("Clarify", "pending"),
+            ("Plan", "pending"),
             ("Fetch & Analyse", "pending"),
             ("Market Brief", "pending"),
         ]
@@ -240,6 +257,15 @@ def render_stage_stepper(run_status: str) -> None:
         steps = [
             ("Intake", "done"),
             ("Clarify", "active"),
+            ("Plan", "pending"),
+            ("Fetch & Analyse", "pending"),
+            ("Market Brief", "pending"),
+        ]
+    elif run_status == "awaiting_plan_approval":
+        steps = [
+            ("Intake", "done"),
+            ("Clarify", "done"),
+            ("Plan", "active"),
             ("Fetch & Analyse", "pending"),
             ("Market Brief", "pending"),
         ]
@@ -247,6 +273,7 @@ def render_stage_stepper(run_status: str) -> None:
         steps = [
             ("Intake", "done"),
             ("Clarify", "done"),
+            ("Plan", "done"),
             ("Fetch & Analyse", "active"),
             ("Market Brief", "pending"),
         ]
@@ -254,13 +281,23 @@ def render_stage_stepper(run_status: str) -> None:
         steps = [
             ("Intake", "done"),
             ("Clarify", "done"),
+            ("Plan", "done"),
             ("Fetch & Analyse", "done"),
             ("Market Brief", "active"),
+        ]
+    elif run_status == "cancelled":
+        steps = [
+            ("Intake", "done"),
+            ("Clarify", "done"),
+            ("Plan", "alert"),
+            ("Fetch & Analyse", "pending"),
+            ("Market Brief", "pending"),
         ]
     elif run_status == "failed":
         steps = [
             ("Intake", "done"),
             ("Clarify", "done"),
+            ("Plan", "done"),
             ("Fetch & Analyse", "alert"),
             ("Market Brief", "pending"),
         ]
@@ -268,6 +305,7 @@ def render_stage_stepper(run_status: str) -> None:
         steps = [
             ("Intake", "active"),
             ("Clarify", "pending"),
+            ("Plan", "pending"),
             ("Fetch & Analyse", "pending"),
             ("Market Brief", "pending"),
         ]
@@ -438,6 +476,220 @@ def render_clarification_section(
     )
 
     return (collected if submitted else None), revise_clicked
+
+
+_WORK_MODE_UI_TO_CANONICAL: dict[str, WorkMode | None] = {
+    "Not specified": None,
+    "Remote": "remote",
+    "Hybrid": "hybrid",
+    "On-site": "on-site",
+}
+_WORK_MODE_CANONICAL_TO_UI: dict[str | None, str] = {
+    None: "Not specified",
+    "remote": "Remote",
+    "hybrid": "Hybrid",
+    "on-site": "On-site",
+}
+
+
+def apply_plan_values_to_widget_state(plan: Mapping[str, Any]) -> None:
+    """Initialize plan-review widget keys cleanly from an active ``SearchPlan`` dict."""
+    st.session_state["plan_primary_query"] = str(plan.get("primary_query") or "")
+    variants = plan.get("title_variants") or ()
+    st.session_state["plan_title_variants"] = ", ".join(
+        str(item).strip() for item in variants if str(item).strip()
+    )
+    st.session_state["plan_location_filter"] = str(plan.get("location_filter") or "")
+    raw_days = plan.get("max_days_old")
+    st.session_state["plan_max_days_old"] = int(raw_days) if isinstance(raw_days, int) and raw_days >= 1 else 0
+    raw_target = plan.get("target_posting_count")
+    st.session_state["plan_target_count"] = (
+        int(raw_target)
+        if isinstance(raw_target, int) and 1 <= raw_target <= D04_MAX_RESULTS_PER_PAGE
+        else D04_MAX_RESULTS_PER_PAGE
+    )
+    st.session_state["plan_seniority_filter"] = str(plan.get("seniority_filter") or "")
+    wm = plan.get("work_mode_filter")
+    st.session_state["plan_work_mode_filter"] = _WORK_MODE_CANONICAL_TO_UI.get(
+        str(wm) if wm else None,
+        "Not specified",
+    )
+
+
+def render_plan_approval_section(
+    *,
+    interrupt_payload: Mapping[str, Any],
+    is_submitting: bool,
+) -> dict[str, object] | None:
+    """Render FR-25 Search Plan Review & Human Approval panel (`UI_DESIGN.md` §5.4)."""
+    st.title("Search Plan Review")
+
+    banner_msg = str(
+        interrupt_payload.get("message")
+        or "Review planned Adzuna search before fetching live postings. No Adzuna API requests have been made yet."
+    )
+    st.markdown(
+        callout_html("Pre-Fetch Review", banner_msg, tone="info"),
+        unsafe_allow_html=True,
+    )
+
+    why_text = str(interrupt_payload.get("why_parameters") or "").strip()
+    if why_text:
+        st.markdown(
+            f'<div class="tms-context-strip"><strong>Why these parameters:</strong> {html.escape(why_text)}</div>',
+            unsafe_allow_html=True,
+        )
+
+    raw_plan = interrupt_payload.get("search_plan")
+    plan_map = raw_plan if isinstance(raw_plan, Mapping) else {}
+    original_plan = SearchPlan.model_validate(dict(plan_map))
+
+    raw_constraints = interrupt_payload.get("constraints")
+    constraints_map = raw_constraints if isinstance(raw_constraints, Mapping) else {}
+    constraints = EssentialConstraints(
+        lock_location=bool(constraints_map.get("lock_location", False)),
+        lock_exact_tech_or_role=bool(constraints_map.get("lock_exact_tech_or_role", False)),
+        lock_work_mode=bool(constraints_map.get("lock_work_mode", False)),
+        required_keywords=tuple(str(k) for k in (constraints_map.get("required_keywords") or ())),
+        required_work_mode=constraints_map.get("required_work_mode"),  # type: ignore[arg-type]
+    )
+
+    locked_notes: list[str] = []
+    if constraints.lock_location:
+        locked_notes.append(f"location locked to '{original_plan.location_filter}'")
+    if constraints.lock_exact_tech_or_role and constraints.required_keywords:
+        locked_notes.append(
+            "required keyword(s): " + ", ".join(constraints.required_keywords)
+        )
+    if constraints.lock_work_mode and constraints.required_work_mode:
+        locked_notes.append(f"work mode locked to '{constraints.required_work_mode}'")
+    if locked_notes:
+        st.caption("Preserved essential constraints: " + "; ".join(locked_notes) + ".")
+
+    with st.form("plan_approval_form", clear_on_submit=False):
+        st.subheader("Planned Retrieval Parameters")
+        row1_col1, row1_col2 = st.columns([2, 1])
+        with row1_col1:
+            primary_query = st.text_input(
+                "Primary Query *",
+                key="plan_primary_query",
+            )
+        with row1_col2:
+            st.text_input(
+                "Country Endpoint (Read-only)",
+                value=original_plan.country_code.upper(),
+                disabled=True,
+                key="plan_country_code_readonly",
+            )
+
+        title_variants_raw = st.text_input(
+            "Title Variants (comma-separated)",
+            key="plan_title_variants",
+            help="Optional alternative title phrasing retained for relevance matching.",
+        )
+
+        location_filter = st.text_input(
+            "Location Filter *",
+            key="plan_location_filter",
+            disabled=constraints.lock_location,
+        )
+
+        row2_col1, row2_col2 = st.columns(2)
+        with row2_col1:
+            max_days_raw = st.number_input(
+                "Recency Window (days, 0 = unrestricted)",
+                min_value=0,
+                max_value=365,
+                step=1,
+                key="plan_max_days_old",
+            )
+        with row2_col2:
+            target_count_raw = st.number_input(
+                "Target Posting Count (1–50)",
+                min_value=1,
+                max_value=D04_MAX_RESULTS_PER_PAGE,
+                step=1,
+                key="plan_target_count",
+            )
+
+        row3_col1, row3_col2 = st.columns(2)
+        with row3_col1:
+            seniority_filter = st.text_input(
+                "Seniority Filter",
+                key="plan_seniority_filter",
+                placeholder="Optional (e.g., Mid-level, Senior)",
+            )
+        with row3_col2:
+            work_mode_label = st.selectbox(
+                "Work Mode Filter",
+                options=list(WORK_MODE_OPTIONS),
+                key="plan_work_mode_filter",
+                disabled=constraints.lock_work_mode,
+            )
+
+        btn_col1, btn_col2 = st.columns(2)
+        with btn_col1:
+            approve_clicked = st.form_submit_button(
+                "Approve & Fetch Postings",
+                type="primary",
+                disabled=is_submitting,
+            )
+        with btn_col2:
+            cancel_clicked = st.form_submit_button(
+                "Cancel Search (Spend 0 Adzuna Calls)",
+                type="secondary",
+                disabled=is_submitting,
+            )
+
+    if cancel_clicked:
+        return {"approved": False}
+    if not approve_clicked:
+        return None
+
+    parsed_variants = [
+        item.strip()
+        for chunk in title_variants_raw.splitlines()
+        for item in chunk.split(",")
+        if item.strip()
+    ]
+    effective_location_filter = (
+        original_plan.location_filter if constraints.lock_location else location_filter
+    )
+    effective_work_mode = (
+        constraints.required_work_mode
+        if constraints.lock_work_mode
+        else _WORK_MODE_UI_TO_CANONICAL.get(work_mode_label)
+    )
+    target_count = int(target_count_raw)
+    edited_candidate: dict[str, object] = {
+        "primary_query": primary_query,
+        "title_variants": parsed_variants,
+        "country_code": original_plan.country_code,
+        "location_filter": effective_location_filter,
+        "max_days_old": int(max_days_raw) if int(max_days_raw) > 0 else None,
+        "target_posting_count": target_count,
+        "results_per_page": target_count,
+        "work_mode_filter": effective_work_mode,
+        "seniority_filter": seniority_filter.strip() or None,
+        "broadening_attempt": original_plan.broadening_attempt,
+        "broadening_strategy": original_plan.broadening_strategy,
+    }
+
+    try:
+        normalized = normalize_plan_approval_resume_payload(
+            {"approved": True, "edited_plan": edited_candidate},
+            original_plan,
+            expected_retry_count=original_plan.broadening_attempt,
+            constraints=constraints,
+        )
+    except (ValidationError, ValueError, TypeError) as exc:
+        st.error(redact_secrets(str(exc)))
+        return None
+
+    return {
+        "approved": True,
+        "edited_plan": normalized.updated_plan.model_dump(),
+    }
 
 
 def _render_top_banners(
@@ -1072,7 +1324,7 @@ def render_cancelled_state(*, thread_id: str) -> bool:
     st.markdown(
         callout_html(
             "Search Stopped",
-            f"Search cancelled before retrieval (0 Adzuna API calls used; thread {thread_id[:8]}).",
+            f"Search cancelled before retrieval. 0 Adzuna API calls used. (Thread reference: {thread_id[:8]})",
             tone="info",
         ),
         unsafe_allow_html=True,

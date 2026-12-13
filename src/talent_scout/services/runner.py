@@ -21,6 +21,7 @@ from talent_scout.graph import (
     get_thread_state,
     invoke_with_thread,
     resume_clarification,
+    resume_search_approval,
 )
 from talent_scout.schemas.brief import TalentMarketBrief
 from talent_scout.schemas.state import AgentState, create_initial_state
@@ -125,8 +126,39 @@ class TalentMarketScoutRunner:
         thread_id: str,
         resume_payload: object,
     ) -> BriefExecutionResult:
-        """Resume an interrupted run using ``Command(resume=resume_payload)``."""
-        final_state = resume_clarification(self.graph, resume_payload, thread_id=thread_id)
+        """Resume an interrupted clarification or search-approval run."""
+        snapshot = self.inspect_state(thread_id=thread_id)
+        next_nodes = getattr(snapshot, "next", ()) or ()
+        if not snapshot.values or (
+            "search_approval" not in next_nodes and "clarification" not in next_nodes
+        ):
+            raise ValueError(
+                "Cannot resume run: thread is not currently paused at 'clarification' or 'search_approval'."
+            )
+        if "search_approval" in next_nodes:
+            if not isinstance(resume_payload, Mapping):
+                raise TypeError(
+                    "Search approval resume payload must be a mapping with 'approved' bool."
+                )
+            final_state = resume_search_approval(
+                self.graph, resume_payload, thread_id=thread_id
+            )
+            return _parse_execution_outcome(thread_id, final_state)
+        final_state = resume_clarification(
+            self.graph,
+            resume_payload,  # type: ignore[arg-type]
+            thread_id=thread_id,
+        )
+        return _parse_execution_outcome(thread_id, final_state)
+
+    def resume_plan_approval(
+        self,
+        *,
+        thread_id: str,
+        decision: Mapping[str, object],
+    ) -> BriefExecutionResult:
+        """Resume an interrupted ``search_approval`` checkpoint explicitly."""
+        final_state = resume_search_approval(self.graph, decision, thread_id=thread_id)
         return _parse_execution_outcome(thread_id, final_state)
 
     def inspect_state(self, *, thread_id: str) -> StateSnapshot:

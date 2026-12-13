@@ -24,11 +24,13 @@ from talent_scout.services.renderer import render_brief
 from talent_scout.services.runner import BriefExecutionResult, TalentMarketScoutRunner
 from talent_scout.ui.components import (
     apply_intake_values_to_widget_state,
+    apply_plan_values_to_widget_state,
     render_cancelled_state,
     render_clarification_section,
     render_error_state,
     render_intake_section,
     render_market_brief_tabs,
+    render_plan_approval_section,
     render_sidebar,
     render_stage_stepper,
 )
@@ -78,6 +80,7 @@ def _init_session_state() -> None:
         "ui_error_message": None,
         "ui_session_notice": None,
         "ui_confirm_reset": False,
+        "ui_plan_approval_enabled": True,
     }
     for key, val in defaults.items():
         if key not in st.session_state:
@@ -113,12 +116,21 @@ def _reset_session_state(
 
 
 def _compute_interrupt_id(thread_id: str, payload: Mapping[str, Any]) -> str:
-    """Derive a deterministic idempotency token for an active clarification interrupt."""
-    signature = {
-        "thread_id": thread_id,
-        "round": payload.get("clarification_round", 1),
-        "questions": list(payload.get("questions") or ()),
-    }
+    """Derive a deterministic idempotency token for an active HITL interrupt."""
+    interrupt_type = str(payload.get("interrupt_type") or "clarification_required")
+    if interrupt_type == "search_plan_approval":
+        signature: dict[str, Any] = {
+            "thread_id": thread_id,
+            "interrupt_type": interrupt_type,
+            "search_plan": payload.get("search_plan"),
+        }
+    else:
+        signature = {
+            "thread_id": thread_id,
+            "interrupt_type": interrupt_type,
+            "round": payload.get("clarification_round", 1),
+            "questions": list(payload.get("questions") or ()),
+        }
     encoded = json.dumps(signature, sort_keys=True, default=str).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
@@ -153,7 +165,14 @@ def _apply_execution_result(result: BriefExecutionResult) -> None:
             if isinstance(result.interrupt_payload, Mapping)
             else {"questions": []}
         )
-        st.session_state["ui_run_status"] = "awaiting_clarification"
+        interrupt_type = str(payload.get("interrupt_type") or "")
+        if interrupt_type == "search_plan_approval":
+            st.session_state["ui_run_status"] = "awaiting_plan_approval"
+            raw_plan = payload.get("search_plan")
+            if isinstance(raw_plan, Mapping):
+                apply_plan_values_to_widget_state(raw_plan)
+        else:
+            st.session_state["ui_run_status"] = "awaiting_clarification"
         st.session_state["ui_interrupt_payload"] = payload
         st.session_state["ui_active_interrupt_id"] = _compute_interrupt_id(
             result.thread_id, payload
@@ -234,6 +253,22 @@ def _record_failure(exc: BaseException, *, is_config: bool = False) -> None:
     }
 
 
+def _update_status_box_after_run(status_box: Any, *, interrupted: bool) -> None:
+    if interrupted:
+        label = (
+            "Search plan review required"
+            if st.session_state["ui_run_status"] == "awaiting_plan_approval"
+            else "Clarification required"
+        )
+        status_box.update(label=label, state="complete", expanded=False)
+    elif st.session_state["ui_run_status"] == "cancelled":
+        status_box.update(label="Search cancelled", state="complete", expanded=False)
+    elif st.session_state["ui_run_status"] == "failed":
+        status_box.update(label="Workflow stopped", state="error", expanded=False)
+    else:
+        status_box.update(label="Market brief ready", state="complete", expanded=False)
+
+
 def _handle_intake_submit(
     validated_request: Mapping[str, object],
     injected_runner: TalentMarketScoutRunner | None,
@@ -254,19 +289,16 @@ def _handle_intake_submit(
     try:
         active_runner = _resolve_runner(injected_runner, create_if_missing=True)
         assert active_runner is not None
+        plan_approval_enabled = bool(st.session_state.get("ui_plan_approval_enabled", True))
         with st.status("Running Talent Market Scout...", expanded=True) as status_box:
             st.write("Validating request clarity and preparing search...")
             result = active_runner.start_run(
                 thread_id=thread_id,
                 raw_request=validated_request,
+                initial_overrides={"plan_approval_enabled": plan_approval_enabled},
             )
             _apply_execution_result(result)
-            if result.interrupted:
-                status_box.update(label="Clarification required", state="complete", expanded=False)
-            elif st.session_state["ui_run_status"] == "failed":
-                status_box.update(label="Workflow stopped", state="error", expanded=False)
-            else:
-                status_box.update(label="Market brief ready", state="complete", expanded=False)
+            _update_status_box_after_run(status_box, interrupted=result.interrupted)
     except (ConfigError, LLMConfigurationError) as exc:
         _record_failure(exc, is_config=True)
     except Exception as exc:
@@ -275,16 +307,21 @@ def _handle_intake_submit(
         st.session_state["ui_is_submitting"] = False
 
 
-def _handle_clarification_resume(
-    answers: Mapping[str, str],
+def _handle_interrupt_resume(
+    *,
+    expected_status: str,
+    expected_node: str,
+    resume_payload: object,
     injected_runner: TalentMarketScoutRunner | None,
+    status_title: str,
+    progress_text: str,
 ) -> None:
-    """Verify active clarification checkpoint and resume the same thread once."""
+    """Verify an active HITL checkpoint and resume the same thread exactly once."""
     thread_id = str(st.session_state["ui_thread_id"])
     active_interrupt_id = st.session_state.get("ui_active_interrupt_id")
     if (
         st.session_state.get("ui_is_submitting")
-        or st.session_state.get("ui_run_status") != "awaiting_clarification"
+        or st.session_state.get("ui_run_status") != expected_status
         or active_interrupt_id is None
         or st.session_state.get("ui_resumed_interrupt_id") == active_interrupt_id
     ):
@@ -310,9 +347,9 @@ def _handle_clarification_resume(
         return
 
     next_nodes = getattr(snapshot, "next", ()) or ()
-    if "clarification" not in next_nodes:
+    if expected_node not in next_nodes:
         st.session_state["ui_session_notice"] = (
-            "This thread is no longer awaiting clarification; state has been synchronized."
+            f"This thread is no longer awaiting '{expected_node}'; state has been synchronized."
         )
         snap_values = dict(snapshot.values)
         raw_brief = snap_values.get("market_brief")
@@ -341,17 +378,14 @@ def _handle_clarification_resume(
     st.session_state["ui_resumed_interrupt_id"] = active_interrupt_id
 
     try:
-        with st.status("Resuming Talent Market Scout...", expanded=True) as status_box:
-            st.write("Applying clarifications, retrieving postings, and generating brief...")
+        with st.status(status_title, expanded=True) as status_box:
+            st.write(progress_text)
             result = active_runner.resume_run(
                 thread_id=thread_id,
-                resume_payload=dict(answers),
+                resume_payload=resume_payload,
             )
             _apply_execution_result(result)
-            if st.session_state["ui_run_status"] == "failed":
-                status_box.update(label="Workflow stopped", state="error", expanded=False)
-            else:
-                status_box.update(label="Market brief ready", state="complete", expanded=False)
+            _update_status_box_after_run(status_box, interrupted=result.interrupted)
     except (ConfigError, LLMConfigurationError) as exc:
         _record_failure(exc, is_config=True)
     except Exception as exc:
@@ -360,9 +394,42 @@ def _handle_clarification_resume(
         st.session_state["ui_is_submitting"] = False
 
 
+def _handle_clarification_resume(
+    answers: Mapping[str, str],
+    injected_runner: TalentMarketScoutRunner | None,
+) -> None:
+    """Verify active clarification checkpoint and resume the same thread once."""
+    _handle_interrupt_resume(
+        expected_status="awaiting_clarification",
+        expected_node="clarification",
+        resume_payload=dict(answers),
+        injected_runner=injected_runner,
+        status_title="Resuming Talent Market Scout...",
+        progress_text="Applying clarifications and continuing workflow...",
+    )
+
+
+def _handle_plan_approval_resume(
+    decision: Mapping[str, object],
+    injected_runner: TalentMarketScoutRunner | None,
+) -> None:
+    """Verify active search_approval checkpoint and resume or cancel the same thread once."""
+    _handle_interrupt_resume(
+        expected_status="awaiting_plan_approval",
+        expected_node="search_approval",
+        resume_payload=dict(decision),
+        injected_runner=injected_runner,
+        status_title="Applying Search Plan Decision...",
+        progress_text="Processing plan approval decision...",
+    )
+
+
 def _guard_active_checkpoint(injected_runner: TalentMarketScoutRunner | None) -> None:
     """Detect lost ``MemorySaver`` checkpoints gracefully across server restarts."""
-    if st.session_state.get("ui_run_status") != "awaiting_clarification":
+    if st.session_state.get("ui_run_status") not in (
+        "awaiting_clarification",
+        "awaiting_plan_approval",
+    ):
         return
     active_runner = _resolve_runner(injected_runner, create_if_missing=False)
     if active_runner is None:
@@ -392,10 +459,12 @@ def render_app(runner: TalentMarketScoutRunner | None = None) -> None:
     thread_id = str(st.session_state["ui_thread_id"])
     last_result = st.session_state.get("ui_last_result")
 
-    sidebar_action = render_sidebar(
+    sidebar_action, plan_review_enabled = render_sidebar(
         run_status=run_status,
         confirm_reset=bool(st.session_state.get("ui_confirm_reset")),
+        plan_approval_enabled=bool(st.session_state.get("ui_plan_approval_enabled", True)),
     )
+    st.session_state["ui_plan_approval_enabled"] = plan_review_enabled
     if sidebar_action == "ask_confirm":
         st.session_state["ui_confirm_reset"] = True
         st.rerun()
@@ -441,6 +510,18 @@ def render_app(runner: TalentMarketScoutRunner | None = None) -> None:
             st.rerun()
         if answers is not None:
             _handle_clarification_resume(answers, runner)
+            st.rerun()
+        return
+
+    if run_status == "awaiting_plan_approval":
+        payload = st.session_state.get("ui_interrupt_payload")
+        payload_map = payload if isinstance(payload, Mapping) else {}
+        decision = render_plan_approval_section(
+            interrupt_payload=payload_map,
+            is_submitting=is_submitting,
+        )
+        if decision is not None:
+            _handle_plan_approval_resume(decision, runner)
             st.rerun()
         return
 
