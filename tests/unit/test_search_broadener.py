@@ -192,3 +192,68 @@ def test_duplicate_query_signature_never_repeated() -> None:
     assert candidate is not None
     assert candidate.step_number == 1
     assert candidate.primary_query == "business intelligence analyst"
+
+
+def test_task58_niche_role_and_small_city_hierarchy_without_speculative_substitution() -> None:
+    from talent_scout.nodes.search_planner import search_planner_node
+    from talent_scout.services.location_resolver import (
+        LocationResolutionError,
+        resolve_location_and_country,
+    )
+
+    assert lookup_expanded_location("Kochi", country_code="in") == "Kerala"
+    assert lookup_expanded_location("Bhopal", country_code="in") == "Madhya Pradesh"
+    assert lookup_expanded_location("Waterloo", country_code="ca") == "Ontario"
+    assert lookup_safe_synonyms("Embedded Rust Firmware Engineer") == (
+        "rust systems engineer",
+        "embedded systems engineer",
+    )
+    assert lookup_parent_discipline("Embedded Rust Firmware Engineer") == "embedded systems engineer"
+
+    # Highly specialized title with NO curated synonym and NO parent discipline.
+    assert lookup_safe_synonyms("Quantum Cryogenic Hardware Specialist") == ()
+    assert lookup_parent_discipline("Quantum Cryogenic Hardware Specialist") is None
+
+    state_no_synonym = create_initial_state(
+        {
+            "role": "Quantum Cryogenic Hardware Specialist",
+            "location": "Bhopal",
+            "effective_role": "Quantum Cryogenic Hardware Specialist",
+            "effective_location": "Bhopal",
+            "retry_count": 0,
+            "search_plan": _plan(
+                primary_query="quantum cryogenic hardware specialist",
+                title_variants=["Quantum Cryogenic Hardware Specialist"],
+                location_filter="Bhopal",
+                max_days_old=None,
+                seniority_filter=None,
+            ),
+            "filtered_postings": [PostingRecord(posting_id="bh-1", title="Quantum Cryogenic Hardware Specialist")],
+        }
+    )
+    out_stop = search_broadener_node(state_no_synonym)
+    assert "retry_count" not in out_stop
+    assert out_stop["degraded_mode"] is True
+    assert out_stop["analysis_mode"] == "degraded_sparse"
+    assert "No valid, non-duplicate" in str(out_stop["insufficiency_reason"])
+
+    # Unlisted/unresolvable small location fails safely pre-request.
+    try:
+        resolve_location_and_country("Malgudi")
+        raise AssertionError("Expected LocationResolutionError for unlisted location")
+    except LocationResolutionError as exc:
+        assert "Unable to reliably resolve" in str(exc)
+
+    planner_err = search_planner_node(
+        create_initial_state(
+            {
+                "role": "Embedded Rust Firmware Engineer",
+                "location": "Malgudi",
+                "effective_role": "Embedded Rust Firmware Engineer",
+                "effective_location": "Malgudi",
+                "is_request_clear": True,
+            }
+        )
+    )
+    assert planner_err["is_fatal_error"] is True
+    assert planner_err["run_status"] == "failed"

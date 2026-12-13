@@ -112,6 +112,7 @@ _STATE_AND_REGION_MAP: dict[str, str] = {
     "indiana": "us",
     "delaware": "us",
     "new york": "us",
+    "new york state": "us",
     "ny": "us",
     "nyc": "us",
     "florida": "us",
@@ -159,6 +160,7 @@ _CITY_TO_COUNTRY: dict[str, str] = {
     "chennai": "in",
     "kolkata": "in",
     "indore": "in",
+    "bhopal": "in",
     "ahmedabad": "in",
     "jaipur": "in",
     "kochi": "in",
@@ -185,6 +187,9 @@ _CITY_TO_COUNTRY: dict[str, str] = {
     "charlotte": "us",
     "manhattan": "us",
     "brooklyn": "us",
+    "sacramento": "us",
+    "indianapolis": "us",
+    "wilmington": "us",
     # United Kingdom
     "london": "gb",
     "manchester": "gb",
@@ -194,6 +199,7 @@ _CITY_TO_COUNTRY: dict[str, str] = {
     "bristol": "gb",
     "leeds": "gb",
     "oxford": "gb",
+    "cambridge": "gb",
     # Canada
     "toronto": "ca",
     "vancouver": "ca",

@@ -178,3 +178,245 @@ def test_task57_end_to_end_over_200_postings_batched_extraction_merging_and_anal
     reversed_norm = count_normalized_skills(reversed_merged, total_postings_analysed=unique_count)
     assert forward_norm.skills == reversed_norm.skills
     assert forward_norm.variant_merges == reversed_norm.variant_merges
+
+
+# ---------------------------------------------------------------------------
+# Task 58 — Niche Role or Small Location
+# ---------------------------------------------------------------------------
+
+
+def test_task58_niche_role_small_city_broadening_preserves_intent_and_competitive_outlook() -> None:
+    from langchain_core.messages import AIMessage
+    from pydantic import SecretStr
+
+    from talent_scout.config.settings import Settings
+    from talent_scout.schemas.brief import INSUFFICIENT_DISCLOSED_SALARY_TEXT
+    from talent_scout.tools import ADZUNA_SEARCH_TOOL_NAME, AdzunaClient, create_adzuna_search_tool
+
+    class _EchoPlanModel:
+        def invoke(self, messages: Any) -> AIMessage:
+            text = str(messages[-1].content)
+            vals = {}
+            for line in text.splitlines():
+                if line.strip().startswith("- ") and ": " in line:
+                    k, v = line.strip()[2:].split(": ", 1)
+                    vals[k.strip()] = v.strip()
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": ADZUNA_SEARCH_TOOL_NAME,
+                        "args": {
+                            "country_code": vals["country_code"],
+                            "primary_query": vals["primary_query"],
+                            "location_filter": vals["location_filter"],
+                            "results_per_page": int(vals["results_per_page"]),
+                            "max_days_old": None if vals["max_days_old"] == "omit" else int(vals["max_days_old"]),
+                            "page": 1,
+                            "retrieval_key": vals["retrieval_key"],
+                        },
+                        "id": f"call_{vals['retrieval_key']}",
+                        "type": "tool_call",
+                    }
+                ],
+            )
+
+    calls: list[dict[str, Any]] = []
+
+    def fake_get(url: str, *, params: dict[str, Any], timeout: float) -> Any:
+        calls.append({"url": url, **params})
+        idx = len(calls)
+        payloads = {
+            1: {
+                "count": 1,
+                "results": [
+                    {
+                        "id": "niche-1",
+                        "title": "Embedded Rust Firmware Engineer",
+                        "company": {"display_name": "Kochi Silicon"},
+                        "location": {"display_name": "Kochi, Kerala"},
+                        "description": "Rust and Embedded Systems firmware development.",
+                        "redirect_url": "https://www.adzuna.in/details/niche-1",
+                        "created": "2026-12-10T08:00:00Z",
+                    }
+                ],
+            },
+            2: {
+                "count": 1,
+                "results": [
+                    {
+                        "id": "niche-2",
+                        "title": "Rust Systems Engineer",
+                        "company": {"display_name": "Coastal Robotics"},
+                        "location": {"display_name": "Kochi, Kerala"},
+                        "description": "Low-level Rust systems software and RTOS.",
+                        "redirect_url": "https://www.adzuna.in/details/niche-2",
+                        "created": "2026-12-11T08:00:00Z",
+                    }
+                ],
+            },
+            3: {
+                "count": 1,
+                "results": [
+                    {
+                        "id": "niche-3",
+                        "title": "Embedded Systems Engineer",
+                        "company": {"display_name": "Kerala Micro"},
+                        "location": {"display_name": "Thiruvananthapuram, Kerala"},
+                        "description": "Embedded firmware in C++ and Rust.",
+                        "redirect_url": "https://www.adzuna.in/details/niche-3",
+                        "created": "2026-12-12T08:00:00Z",
+                    }
+                ],
+            },
+        }
+        data = payloads[idx]
+
+        class _Resp:
+            status_code = 200
+            reason = "OK"
+            text = ""
+
+            def json(self) -> Any:
+                return data
+
+        return _Resp()
+
+    settings = Settings(
+        adzuna_app_id=SecretStr("niche_id_1111"),
+        adzuna_app_key=SecretStr("niche_key_2222"),
+        gemini_api_key=SecretStr("niche_gem_3333"),
+    )
+    tool = create_adzuna_search_tool(client=AdzunaClient(settings=settings, http_get=fake_get))
+
+    class _NicheSkillLLM:
+        def with_structured_output(self, schema: Any, *, include_raw: bool = False) -> Any:
+            class _Runnable:
+                def invoke(self, messages: list[Any]) -> dict[str, Any]:
+                    rows = json.loads(messages[1].content.split(":\n", 1)[1])
+                    items = [
+                        PostingSkillExtraction(
+                            posting_id=row["posting_id"],
+                            raw_skills=["Rust", "Embedded Systems"],
+                            extraction_status="ok",
+                        )
+                        for row in rows
+                    ]
+                    return {"raw": None, "parsed": BatchSkillExtraction(items=items), "parsing_error": None}
+
+            return _Runnable()
+
+    runner = TalentMarketScoutRunner(
+        bound_model=_EchoPlanModel(),
+        adzuna_tool=tool,
+        skill_extractor_llm=_NicheSkillLLM(),
+        brief_generator_llm=_SummaryStubLLM(
+            "Only 3 relevant postings were found for Embedded Rust Firmware Engineer near Kochi after two broadening retries. "
+            "Small sample size and omitted salaries require directional caution."
+        ),
+    )
+
+    result = runner.start_run(
+        thread_id="task58-niche-kochi",
+        raw_request={"role": "Embedded Rust Firmware Engineer", "location": "Kochi"},
+    )
+    assert result.interrupted is False
+    assert result.market_brief is not None
+
+    state = result.state
+    assert len(calls) == 3  # Initial + Retry 1 synonym + Retry 2 parent/state
+    assert calls[0]["what"] == "embedded rust firmware engineer"
+    assert calls[0]["where"] == "Kochi"
+    assert calls[1]["what"] == "rust systems engineer"
+    assert calls[1]["where"] == "Kochi"
+    assert calls[2]["what"] == "embedded systems engineer"
+    assert calls[2]["where"] == "Kerala"
+    assert all("/in/search/1" in c["url"] for c in calls)
+
+    assert state["retry_count"] == 2
+    assert state["analysis_mode"] == "degraded_sparse"
+    assert state["degraded_mode"] is True
+
+    brief = result.market_brief
+    assert brief.role == "Embedded Rust Firmware Engineer"
+    assert brief.location == "Kochi"
+    assert brief.demand_and_volume.analysed_postings_count == 3
+    assert brief.overall_confidence == "LOW"
+    assert brief.hiring_outlook == "COMPETITIVE"
+    assert "LOW confidence" in brief.hiring_outlook_justification
+    assert brief.recommendations.recommended_salary_band == INSUFFICIENT_DISCLOSED_SALARY_TEXT
+    assert len(brief.run_notes.search_expansions) == 3
+    assert any("sparse" in lim.lower() or "insufficient" in lim.lower() or "broadening" in lim.lower() for lim in brief.run_notes.data_limitations)
+    assert_brief_evidence_integrity(brief, state["filtered_postings"], verified_disclosed_salary_count=0)
+
+
+def test_task58_role_without_safe_synonym_and_unlisted_location_fail_safely() -> None:
+    fetch_calls = 0
+
+    def _sparse_no_synonym_fetcher(_state: Any) -> dict[str, object]:
+        nonlocal fetch_calls
+        fetch_calls += 1
+        return {
+            "current_stage": "job_fetcher",
+            "api_total_count": 2,
+            "api_requests_made": 1,
+            "raw_retrieval_batches": {
+                "r0_qch": [
+                    {
+                        "posting_id": "qch-1",
+                        "source": "adzuna",
+                        "title": "Quantum Cryogenic Hardware Specialist",
+                        "company": "Bhopal Quantum Lab",
+                        "location_display": "Bhopal, Madhya Pradesh",
+                        "description": "Cryogenic dilution refrigerators.",
+                        "redirect_url": "https://www.adzuna.in/details/qch-1",
+                    },
+                    {
+                        "posting_id": "qch-2",
+                        "source": "adzuna",
+                        "title": "Quantum Cryogenic Hardware Specialist",
+                        "company": "MP Cryo",
+                        "location_display": "Bhopal, Madhya Pradesh",
+                        "description": "Superconducting resonators.",
+                        "redirect_url": "https://www.adzuna.in/details/qch-2",
+                    },
+                ]
+            },
+        }
+
+    runner = TalentMarketScoutRunner(
+        job_fetcher=_sparse_no_synonym_fetcher,
+        brief_generator_llm=_SummaryStubLLM(
+            "Only 2 postings matched Quantum Cryogenic Hardware Specialist in Bhopal and no curated synonym exists. "
+            "Treat demand signals cautiously due to narrow volume."
+        ),
+    )
+    res_no_syn = runner.start_run(
+        thread_id="task58-no-synonym",
+        raw_request={"role": "Quantum Cryogenic Hardware Specialist", "location": "Bhopal"},
+    )
+    assert fetch_calls == 1  # No speculative role or Retry 2 substitution
+    assert res_no_syn.market_brief is not None
+    assert res_no_syn.state["retry_count"] == 0
+    assert res_no_syn.state["analysis_mode"] == "degraded_sparse"
+    assert res_no_syn.market_brief.overall_confidence == "LOW"
+    assert res_no_syn.market_brief.hiring_outlook == "COMPETITIVE"
+
+    # Unlisted small location halts safely in search_planner with 0 API calls.
+    unlisted_calls = 0
+
+    def _never_fetch(_state: Any) -> dict[str, object]:
+        nonlocal unlisted_calls
+        unlisted_calls += 1
+        return {}
+
+    unlisted_runner = TalentMarketScoutRunner(job_fetcher=_never_fetch)
+    res_unlisted = unlisted_runner.start_run(
+        thread_id="task58-unlisted-loc",
+        raw_request={"role": "Data Analyst", "location": "Malgudi"},
+    )
+    assert unlisted_calls == 0
+    assert res_unlisted.state["is_fatal_error"] is True
+    assert res_unlisted.state["run_status"] == "failed"
+    assert res_unlisted.market_brief is None
+
