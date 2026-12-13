@@ -122,3 +122,27 @@ def test_run_notes_clear_request_and_degraded_zero_does_not_fabricate_qa_and_red
     assert notes.user_answers == {}
     assert any("degraded_zero" in lim for lim in notes.data_limitations)
     assert all(secret not in lim for lim in notes.data_limitations)
+
+
+def test_run_notes_surfaces_and_redacts_plan_modifications() -> None:
+    secret = "AdzunaKeyLeak555"
+    state = create_initial_state(
+        {
+            "plan_modifications": [
+                "max_days_old: None -> 30",
+                f"primary_query: 'a' -> 'b' app_key={secret}",
+            ]
+        }
+    )
+    notes = build_run_notes(
+        state,
+        demand=DemandStats(api_total_count=0, raw_retrieved_count=0, analysed_postings_count=0),
+        compensation=CompensationStats(
+            total_postings_analysed=0,
+            salary_basis_note="Insufficient disclosed salary data",
+        ),
+        analysis_mode="degraded_zero",
+    )
+    assert any("[plan_modification] max_days_old: None -> 30" == a for a in notes.assumptions)
+    assert all(secret not in a for a in notes.assumptions)
+    assert any("[REDACTED]" in a for a in notes.assumptions)

@@ -17,6 +17,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.store.base import BaseStore
 from langgraph.types import Command, StateSnapshot
 
 from talent_scout.nodes.analytics import analytics_node
@@ -28,12 +29,23 @@ from talent_scout.nodes.clarification import (
 from talent_scout.nodes.clarity_evaluator import clarity_evaluator_node
 from talent_scout.nodes.job_fetcher import job_fetcher_node, make_job_fetcher_node
 from talent_scout.nodes.post_filter import post_filter_node
+from talent_scout.nodes.preference_hooks import (
+    make_preference_loader_node,
+    make_preference_saver_node,
+)
 from talent_scout.nodes.report_renderer import report_renderer_node
 from talent_scout.nodes.request_intake import request_intake_node
+from talent_scout.nodes.search_approval import (
+    normalize_plan_approval_resume_payload,
+    search_approval_node,
+)
 from talent_scout.nodes.search_broadener import search_broadener_node
 from talent_scout.nodes.search_planner import search_planner_node
 from talent_scout.nodes.skill_extractor import make_skill_extractor_node, skill_extractor_node
+from talent_scout.schemas.search import SearchPlan
 from talent_scout.schemas.state import AgentState
+from talent_scout.services.filtering import extract_essential_constraints
+from talent_scout.services.memory_store import resolve_preference_user_id
 from talent_scout.services.sufficiency import MAX_BROADENING_RETRIES
 
 WORKFLOW_NODE_NAMES: tuple[str, ...] = (
@@ -83,19 +95,6 @@ def build_checkpoint_serializer() -> JsonPlusSerializer:
 def build_memory_checkpointer() -> MemorySaver:
     """Create a fresh ``MemorySaver`` configured with ``ALLOWED_CHECKPOINT_MSGPACK_MODULES``."""
     return MemorySaver(serde=build_checkpoint_serializer())
-
-
-# ---------------------------------------------------------------------------
-# Lightweight Deterministic Stub Nodes (Task 28; Tasks 30-36 nodes wired below)
-# ---------------------------------------------------------------------------
-
-
-def search_approval_stub(state: AgentState) -> dict[str, object]:
-    """Stub for optional ``search_approval`` (FR-25 / Task 68): honors ``plan_approved``."""
-    updates: dict[str, object] = {"current_stage": "search_approval"}
-    if state["plan_approved"] is False:
-        updates["run_status"] = "cancelled"
-    return updates
 
 
 # ---------------------------------------------------------------------------
@@ -247,6 +246,7 @@ def build_graph(
     skill_extractor: Callable[[AgentState], dict[str, object]] | None = None,
     brief_generator_llm: Any | None = None,
     brief_generator: Callable[[AgentState], dict[str, object]] | None = None,
+    store: BaseStore | None = None,
 ) -> StateGraph[AgentState]:
     """Construct the uncompiled Talent Market Scout ``StateGraph`` over ``AgentState``."""
     builder: StateGraph[AgentState] = StateGraph(AgentState)
@@ -279,11 +279,13 @@ def build_graph(
         )
     )
 
+    if store is not None:
+        builder.add_node("preference_loader", make_preference_loader_node(store))
     builder.add_node("request_intake", request_intake_node)
     builder.add_node("clarity_evaluator", clarity_evaluator_node)
     builder.add_node("clarification", clarification_node)
     builder.add_node("search_planner", search_planner_node)
-    builder.add_node("search_approval", search_approval_stub)
+    builder.add_node("search_approval", search_approval_node)
     builder.add_node("job_fetcher", active_job_fetcher)
     builder.add_node("post_filter", post_filter_node)
     builder.add_node("search_broadener", search_broadener_node)
@@ -291,8 +293,14 @@ def build_graph(
     builder.add_node("analytics", analytics_node)
     builder.add_node("brief_generator", active_brief_generator)
     builder.add_node("report_renderer", report_renderer_node)
+    if store is not None:
+        builder.add_node("preference_saver", make_preference_saver_node(store))
 
-    builder.add_edge(START, "request_intake")
+    if store is not None:
+        builder.add_edge(START, "preference_loader")
+        builder.add_edge("preference_loader", "request_intake")
+    else:
+        builder.add_edge(START, "request_intake")
     builder.add_conditional_edges(
         "request_intake",
         route_after_intake,
@@ -359,7 +367,11 @@ def build_graph(
     builder.add_edge("skill_extractor", "analytics")
     builder.add_edge("analytics", "brief_generator")
     builder.add_edge("brief_generator", "report_renderer")
-    builder.add_edge("report_renderer", END)
+    if store is not None:
+        builder.add_edge("report_renderer", "preference_saver")
+        builder.add_edge("preference_saver", END)
+    else:
+        builder.add_edge("report_renderer", END)
 
     return builder
 
@@ -374,8 +386,9 @@ def compile_graph(
     skill_extractor: Callable[[AgentState], dict[str, object]] | None = None,
     brief_generator_llm: Any | None = None,
     brief_generator: Callable[[AgentState], dict[str, object]] | None = None,
+    store: BaseStore | None = None,
 ) -> CompiledStateGraph:
-    """Compile the ``StateGraph`` with an active ``MemorySaver`` checkpointer.
+    """Compile the ``StateGraph`` with an active ``MemorySaver`` checkpointer and optional ``Store``.
 
     When ``checkpointer`` is omitted, creates a fresh ``build_memory_checkpointer()``
     instance scoped to the returned compiled graph so unrelated callers never share
@@ -392,17 +405,25 @@ def compile_graph(
         skill_extractor=skill_extractor,
         brief_generator_llm=brief_generator_llm,
         brief_generator=brief_generator,
-    ).compile(checkpointer=active_checkpointer)
+        store=store,
+    ).compile(checkpointer=active_checkpointer, store=store)
 
 
-def build_thread_config(thread_id: str) -> RunnableConfig:
-    """Validate a non-empty ``thread_id`` and return LangGraph ``RunnableConfig``."""
+def build_thread_config(
+    thread_id: str,
+    *,
+    user_id: str | None = None,
+) -> RunnableConfig:
+    """Validate a non-empty ``thread_id`` (and optional ``user_id``) into ``RunnableConfig``."""
     if not isinstance(thread_id, str):
         raise TypeError(f"thread_id must be a non-empty string, got {type(thread_id).__name__}.")
     cleaned = thread_id.strip()
     if not cleaned:
         raise ValueError("thread_id must be a non-empty string.")
-    return cast(RunnableConfig, {"configurable": {"thread_id": cleaned}})
+    configurable: dict[str, object] = {"thread_id": cleaned}
+    if user_id is not None:
+        configurable["user_id"] = resolve_preference_user_id(user_id)
+    return cast(RunnableConfig, {"configurable": configurable})
 
 
 def validate_thread_config(config: RunnableConfig | Mapping[str, object] | None) -> RunnableConfig:
@@ -426,6 +447,8 @@ def validate_thread_config(config: RunnableConfig | Mapping[str, object] | None)
 
     normalized_configurable = dict(raw_configurable)
     normalized_configurable["thread_id"] = raw_thread_id.strip()
+    if "user_id" in raw_configurable and raw_configurable["user_id"] is not None:
+        normalized_configurable["user_id"] = resolve_preference_user_id(raw_configurable["user_id"])
     normalized_config = dict(config)
     normalized_config["configurable"] = normalized_configurable
     return cast(RunnableConfig, normalized_config)
@@ -435,21 +458,53 @@ def _resolve_thread_config(
     *,
     thread_id: str | None = None,
     config: RunnableConfig | Mapping[str, object] | None = None,
+    user_id: str | None = None,
 ) -> RunnableConfig:
     """Resolve and validate a consistent thread-scoped ``RunnableConfig``."""
     if thread_id is None and config is None:
         raise ValueError("Either 'thread_id' or 'config' with 'configurable.thread_id' is required.")
 
     if thread_id is not None and config is not None:
-        from_id = build_thread_config(thread_id)
+        from_id = build_thread_config(thread_id, user_id=user_id)
         from_cfg = validate_thread_config(config)
         if from_id["configurable"]["thread_id"] != from_cfg["configurable"]["thread_id"]:
             raise ValueError("Provided 'thread_id' conflicts with 'config.configurable.thread_id'.")
+        if user_id is not None:
+            cfg_uid = from_cfg["configurable"].get("user_id")
+            if cfg_uid is not None and cfg_uid != from_id["configurable"].get("user_id"):
+                raise ValueError("Provided 'user_id' conflicts with 'config.configurable.user_id'.")
+            merged_cfg = dict(from_cfg)
+            merged_configurable = dict(from_cfg["configurable"])
+            merged_configurable["user_id"] = from_id["configurable"]["user_id"]
+            merged_cfg["configurable"] = merged_configurable
+            return cast(RunnableConfig, merged_cfg)
         return from_cfg
 
     if thread_id is not None:
-        return build_thread_config(thread_id)
-    return validate_thread_config(config)
+        return build_thread_config(thread_id, user_id=user_id)
+    validated = validate_thread_config(config)
+    if user_id is not None:
+        resolved_uid = resolve_preference_user_id(user_id)
+        cfg_uid = validated["configurable"].get("user_id")
+        if cfg_uid is not None and cfg_uid != resolved_uid:
+            raise ValueError("Provided 'user_id' conflicts with 'config.configurable.user_id'.")
+        merged_cfg = dict(validated)
+        merged_configurable = dict(validated["configurable"])
+        merged_configurable["user_id"] = resolved_uid
+        merged_cfg["configurable"] = merged_configurable
+        return cast(RunnableConfig, merged_cfg)
+    return validated
+
+
+def _require_store_user_id_if_configured(
+    compiled_graph: CompiledStateGraph,
+    resolved_config: RunnableConfig,
+) -> None:
+    """Require an explicit ``user_id`` whenever a LangGraph ``Store`` is attached."""
+    if getattr(compiled_graph, "store", None) is None:
+        return
+    configurable = resolved_config.get("configurable") or {}
+    resolve_preference_user_id(configurable.get("user_id"))
 
 
 def _require_checkpointer(compiled_graph: CompiledStateGraph) -> None:
@@ -466,10 +521,12 @@ def invoke_with_thread(
     *,
     thread_id: str | None = None,
     config: RunnableConfig | Mapping[str, object] | None = None,
+    user_id: str | None = None,
 ) -> AgentState:
     """Execute or resume ``compiled_graph`` under a validated ``thread_id`` checkpoint."""
     _require_checkpointer(compiled_graph)
-    resolved_config = _resolve_thread_config(thread_id=thread_id, config=config)
+    resolved_config = _resolve_thread_config(thread_id=thread_id, config=config, user_id=user_id)
+    _require_store_user_id_if_configured(compiled_graph, resolved_config)
     result = compiled_graph.invoke(state_input, config=resolved_config)
     return cast(AgentState, result)
 
@@ -504,6 +561,7 @@ def resume_clarification(
     *,
     thread_id: str | None = None,
     config: RunnableConfig | Mapping[str, object] | None = None,
+    user_id: str | None = None,
 ) -> AgentState:
     """Resume an interrupted clarification checkpoint via ``Command(resume=...)``.
 
@@ -511,7 +569,8 @@ def resume_clarification(
     and complete non-blank answers for every asked clarification question.
     """
     _require_checkpointer(compiled_graph)
-    resolved_config = _resolve_thread_config(thread_id=thread_id, config=config)
+    resolved_config = _resolve_thread_config(thread_id=thread_id, config=config, user_id=user_id)
+    _require_store_user_id_if_configured(compiled_graph, resolved_config)
     snapshot = compiled_graph.get_state(resolved_config)
     if not snapshot.values or "clarification" not in snapshot.next:
         raise ValueError(
@@ -521,4 +580,55 @@ def resume_clarification(
     questions = snapshot.values.get("clarification_questions", ())
     normalized_answers = normalize_clarification_resume_payload(answers, questions)
     result = compiled_graph.invoke(Command(resume=normalized_answers), config=resolved_config)
+    return cast(AgentState, result)
+
+
+def resume_search_approval(
+    compiled_graph: CompiledStateGraph,
+    decision: Mapping[str, object],
+    *,
+    thread_id: str | None = None,
+    config: RunnableConfig | Mapping[str, object] | None = None,
+    user_id: str | None = None,
+) -> AgentState:
+    """Resume an interrupted ``search_approval`` checkpoint via ``Command(resume=...)``.
+
+    Requires an active checkpointer, a valid ``thread_id`` paused at ``search_approval``,
+    and a valid approval/edit or cancellation payload before re-entering the graph.
+    """
+    _require_checkpointer(compiled_graph)
+    resolved_config = _resolve_thread_config(thread_id=thread_id, config=config, user_id=user_id)
+    _require_store_user_id_if_configured(compiled_graph, resolved_config)
+    snapshot = compiled_graph.get_state(resolved_config)
+    if not snapshot.values or "search_approval" not in snapshot.next:
+        raise ValueError(
+            "Cannot resume search approval: thread is not currently paused at 'search_approval'."
+        )
+
+    raw_plan = snapshot.values.get("search_plan")
+    original_plan = (
+        raw_plan
+        if isinstance(raw_plan, SearchPlan)
+        else SearchPlan.model_validate(raw_plan)
+    )
+    effective_role = (snapshot.values.get("effective_role") or snapshot.values.get("role") or "").strip()
+    constraints = extract_essential_constraints(
+        role=effective_role,
+        additional_requirements=snapshot.values.get("additional_requirements"),
+        work_mode=snapshot.values.get("work_mode"),
+        clarification_answers=snapshot.values.get("clarification_answers"),
+    )
+    expected_retry = int(snapshot.values.get("retry_count") or 0)
+    normalized = normalize_plan_approval_resume_payload(
+        decision,
+        original_plan,
+        expected_retry_count=expected_retry,
+        constraints=constraints,
+    )
+    resume_payload: dict[str, object] = (
+        {"approved": False}
+        if not normalized.approved
+        else {"approved": True, "edited_plan": normalized.updated_plan.model_dump()}
+    )
+    result = compiled_graph.invoke(Command(resume=resume_payload), config=resolved_config)
     return cast(AgentState, result)

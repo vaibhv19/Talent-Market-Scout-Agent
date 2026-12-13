@@ -21,6 +21,12 @@ from talent_scout.prompts.skill_extraction import build_skill_extraction_message
 from talent_scout.schemas.skills import BatchSkillExtraction, PostingSkillExtraction
 from talent_scout.schemas.state import AgentState, PostingRecordState, RunNoteEvent
 from talent_scout.services.batching import PostingBatch, split_postings_into_batches
+from talent_scout.services.llm import (
+    DEFAULT_STRUCTURED_REPAIR_ATTEMPTS,
+    StructuredOutputMalformedError,
+    invoke_structured_with_repair,
+    validate_repair_attempts,
+)
 from talent_scout.utils.helpers import get_record_field, utc_now_iso
 from talent_scout.utils.redaction import redact_secrets
 
@@ -28,35 +34,17 @@ from talent_scout.utils.redaction import redact_secrets
 def _invoke_structured_batch(
     structured_llm: object,
     messages: Sequence[Any],
+    *,
+    max_repair_attempts: int = DEFAULT_STRUCTURED_REPAIR_ATTEMPTS,
 ) -> BatchSkillExtraction:
-    with_structured = getattr(structured_llm, "with_structured_output", None)
-    if callable(with_structured):
-        runnable = with_structured(BatchSkillExtraction, include_raw=True)
-        raw_result = runnable.invoke(list(messages))
-    elif hasattr(structured_llm, "invoke") and callable(getattr(structured_llm, "invoke")):
-        raw_result = structured_llm.invoke(list(messages))
-    elif callable(structured_llm):
-        raw_result = structured_llm(list(messages))
-    else:
-        raise TypeError("structured_llm must support .with_structured_output() or .invoke().")
-
-    if isinstance(raw_result, Mapping) and (
-        "parsing_error" in raw_result or "parsed" in raw_result
-    ):
-        parsing_error = raw_result.get("parsing_error")
-        if parsing_error is not None:
-            raise ValueError(f"Structured skill extraction parsing_error: {parsing_error}")
-        candidate = raw_result.get("parsed")
-        if candidate is None:
-            raise ValueError("Structured skill extraction output missing 'parsed' payload.")
-    else:
-        candidate = raw_result
-
-    return (
-        candidate
-        if isinstance(candidate, BatchSkillExtraction)
-        else BatchSkillExtraction.model_validate(candidate)
+    outcome = invoke_structured_with_repair(
+        structured_llm,
+        messages,
+        schema=BatchSkillExtraction,
+        max_repair_attempts=max_repair_attempts,
+        context_label="skill extraction",
     )
+    return outcome.parsed
 
 
 def extract_batch_skills(
@@ -64,8 +52,10 @@ def extract_batch_skills(
     *,
     structured_llm: object,
     role_context: str = "",
+    max_repair_attempts: int = DEFAULT_STRUCTURED_REPAIR_ATTEMPTS,
 ) -> tuple[list[PostingSkillExtraction], list[str]]:
-    """Run structured skill extraction on one ``PostingBatch`` with partial-failure resilience."""
+    """Run structured skill extraction on one ``PostingBatch`` with bounded repair and fallback."""
+    repair_limit = validate_repair_attempts(max_repair_attempts)
     batch_warnings: list[str] = []
     expected_by_id: dict[str, PostingRecordState] = {
         str(get_record_field(p, "posting_id", "")).strip(): p for p in batch.postings
@@ -79,8 +69,16 @@ def extract_batch_skills(
     )
 
     try:
-        parsed_batch = _invoke_structured_batch(structured_llm, messages)
-    except (ValidationError, ValueError, TypeError, RuntimeError) as exc:
+        outcome = invoke_structured_with_repair(
+            structured_llm,
+            messages,
+            schema=BatchSkillExtraction,
+            max_repair_attempts=repair_limit,
+            context_label=f"skill extraction ({batch.batch_id})",
+        )
+        parsed_batch = outcome.parsed
+        batch_warnings.extend(outcome.repair_warnings)
+    except (StructuredOutputMalformedError, ValidationError, ValueError, TypeError, RuntimeError) as exc:
         safe_err = redact_secrets(f"{batch.batch_id}: Skill extraction degraded cleanly: {exc}")
         batch_warnings.append(safe_err)
         failed_items = [
@@ -174,8 +172,11 @@ def extract_batch_skills(
 
 def make_skill_extractor_node(
     structured_llm: object | None = None,
+    *,
+    max_repair_attempts: int = DEFAULT_STRUCTURED_REPAIR_ATTEMPTS,
 ) -> Callable[[AgentState], dict[str, object]]:
     """Create ``skill_extractor`` graph node bound to an optional mockable structured LLM."""
+    repair_limit = validate_repair_attempts(max_repair_attempts)
 
     def _skill_extractor(state: AgentState) -> dict[str, object]:
         filtered_postings = list(state.get("filtered_postings") or ())
@@ -198,6 +199,7 @@ def make_skill_extractor_node(
                 batch,
                 structured_llm=structured_llm,
                 role_context=role_context,
+                max_repair_attempts=repair_limit,
             )
             extracted_items.extend(batch_results)
             warnings.extend(batch_warnings)

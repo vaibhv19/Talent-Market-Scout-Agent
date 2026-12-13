@@ -14,6 +14,7 @@ from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.store.base import BaseStore
 from langgraph.types import StateSnapshot
 
 from talent_scout.graph import (
@@ -21,9 +22,11 @@ from talent_scout.graph import (
     get_thread_state,
     invoke_with_thread,
     resume_clarification,
+    resume_search_approval,
 )
 from talent_scout.schemas.brief import TalentMarketBrief
 from talent_scout.schemas.state import AgentState, create_initial_state
+from talent_scout.services.memory_store import resolve_preference_user_id
 from talent_scout.services.renderer import build_brief_slug
 
 
@@ -81,6 +84,8 @@ class TalentMarketScoutRunner:
         *,
         compiled_graph: CompiledStateGraph | None = None,
         checkpointer: BaseCheckpointSaver | None = None,
+        store: BaseStore | None = None,
+        user_id: str | None = None,
         bound_model: Any | None = None,
         adzuna_tool: Any | None = None,
         skill_extractor_llm: Any | None = None,
@@ -89,11 +94,24 @@ class TalentMarketScoutRunner:
         skill_extractor: Any | None = None,
         brief_generator: Any | None = None,
     ) -> None:
-        self.graph: CompiledStateGraph = (
-            compiled_graph
-            if compiled_graph is not None
-            else compile_graph(
+        if compiled_graph is not None:
+            graph_store: BaseStore | None = getattr(compiled_graph, "store", None)
+            if store is not None:
+                if graph_store is None:
+                    raise ValueError(
+                        "Cannot pass 'store' when 'compiled_graph' was compiled without a Store; "
+                        "compile the graph with 'store=...' or omit 'compiled_graph'."
+                    )
+                if store is not graph_store:
+                    raise ValueError(
+                        "Provided 'store' must be the exact same Store instance as 'compiled_graph.store'."
+                    )
+            self.graph: CompiledStateGraph = compiled_graph
+            self.store: BaseStore | None = graph_store
+        else:
+            self.graph = compile_graph(
                 checkpointer=checkpointer,
+                store=store,
                 bound_model=bound_model,
                 adzuna_tool=adzuna_tool,
                 skill_extractor_llm=skill_extractor_llm,
@@ -102,7 +120,18 @@ class TalentMarketScoutRunner:
                 skill_extractor=skill_extractor,
                 brief_generator=brief_generator,
             )
+            self.store = store if store is not None else getattr(self.graph, "store", None)
+        self.user_id: str | None = (
+            resolve_preference_user_id(user_id) if user_id is not None else None
         )
+
+    def _resolve_effective_user_id(self, user_id: str | None) -> str | None:
+        candidate = user_id if user_id is not None else self.user_id
+        if self.store is not None:
+            return resolve_preference_user_id(candidate)
+        if candidate is not None:
+            return resolve_preference_user_id(candidate)
+        return None
 
     def start_run(
         self,
@@ -110,13 +139,20 @@ class TalentMarketScoutRunner:
         thread_id: str,
         raw_request: Mapping[str, object],
         initial_overrides: Mapping[str, object] | None = None,
+        user_id: str | None = None,
     ) -> BriefExecutionResult:
         """Start a new brief run from a raw hiring request dict."""
+        effective_user_id = self._resolve_effective_user_id(user_id)
         overrides: dict[str, object] = {"raw_request": dict(raw_request)}
         if initial_overrides:
             overrides.update(initial_overrides)
         initial_state: AgentState = create_initial_state(overrides)
-        final_state = invoke_with_thread(self.graph, initial_state, thread_id=thread_id)
+        final_state = invoke_with_thread(
+            self.graph,
+            initial_state,
+            thread_id=thread_id,
+            user_id=effective_user_id,
+        )
         return _parse_execution_outcome(thread_id, final_state)
 
     def resume_run(
@@ -124,9 +160,53 @@ class TalentMarketScoutRunner:
         *,
         thread_id: str,
         resume_payload: object,
+        user_id: str | None = None,
     ) -> BriefExecutionResult:
-        """Resume an interrupted run using ``Command(resume=resume_payload)``."""
-        final_state = resume_clarification(self.graph, resume_payload, thread_id=thread_id)
+        """Resume an interrupted clarification or search-approval run."""
+        effective_user_id = self._resolve_effective_user_id(user_id)
+        snapshot = self.inspect_state(thread_id=thread_id)
+        next_nodes = getattr(snapshot, "next", ()) or ()
+        if not snapshot.values or (
+            "search_approval" not in next_nodes and "clarification" not in next_nodes
+        ):
+            raise ValueError(
+                "Cannot resume run: thread is not currently paused at 'clarification' or 'search_approval'."
+            )
+        if "search_approval" in next_nodes:
+            if not isinstance(resume_payload, Mapping):
+                raise TypeError(
+                    "Search approval resume payload must be a mapping with 'approved' bool."
+                )
+            final_state = resume_search_approval(
+                self.graph,
+                resume_payload,
+                thread_id=thread_id,
+                user_id=effective_user_id,
+            )
+            return _parse_execution_outcome(thread_id, final_state)
+        final_state = resume_clarification(
+            self.graph,
+            resume_payload,  # type: ignore[arg-type]
+            thread_id=thread_id,
+            user_id=effective_user_id,
+        )
+        return _parse_execution_outcome(thread_id, final_state)
+
+    def resume_plan_approval(
+        self,
+        *,
+        thread_id: str,
+        decision: Mapping[str, object],
+        user_id: str | None = None,
+    ) -> BriefExecutionResult:
+        """Resume an interrupted ``search_approval`` checkpoint explicitly."""
+        effective_user_id = self._resolve_effective_user_id(user_id)
+        final_state = resume_search_approval(
+            self.graph,
+            decision,
+            thread_id=thread_id,
+            user_id=effective_user_id,
+        )
         return _parse_execution_outcome(thread_id, final_state)
 
     def inspect_state(self, *, thread_id: str) -> StateSnapshot:

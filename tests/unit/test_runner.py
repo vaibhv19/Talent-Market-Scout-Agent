@@ -164,3 +164,35 @@ def test_runner_inspect_state_returns_thread_checkpoint_snapshot() -> None:
     snapshot = runner.inspect_state(thread_id="runner-unit-inspect")
     assert snapshot.values["role"] == "Engineer"
     assert "clarification" in snapshot.next
+
+
+def test_runner_resume_run_dispatches_search_approval_and_cancel() -> None:
+    fetch_calls = 0
+
+    def _counting_fetcher(_state: Any) -> dict[str, object]:
+        nonlocal fetch_calls
+        fetch_calls += 1
+        return {
+            "current_stage": "job_fetcher",
+            "api_total_count": 0,
+            "api_requests_made": 1,
+            "raw_retrieval_batches": {"r0": []},
+        }
+
+    runner = TalentMarketScoutRunner(job_fetcher=_counting_fetcher)
+    paused = runner.start_run(
+        thread_id="runner-plan-cancel",
+        raw_request={"role": "Data Analyst", "location": "Bangalore"},
+        initial_overrides={"plan_approval_enabled": True},
+    )
+    assert paused.interrupted is True
+    assert paused.interrupt_payload["interrupt_type"] == "search_plan_approval"
+    assert fetch_calls == 0
+
+    cancelled = runner.resume_plan_approval(
+        thread_id="runner-plan-cancel",
+        decision={"approved": False},
+    )
+    assert cancelled.interrupted is False
+    assert cancelled.state["run_status"] == "cancelled"
+    assert fetch_calls == 0
