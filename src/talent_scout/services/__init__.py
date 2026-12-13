@@ -106,6 +106,14 @@ from talent_scout.services.recommendations import (
     build_suggested_job_title,
     select_skills_to_emphasize,
 )
+from talent_scout.services.renderer import (
+    RenderedBriefOutputs,
+    build_brief_slug,
+    escape_markdown,
+    render_brief,
+    render_brief_json,
+    render_brief_markdown,
+)
 from talent_scout.services.run_notes import build_run_notes
 from talent_scout.services.skill_normalization import (
     AMBIGUOUS_SKILL_TOKENS,
@@ -180,6 +188,7 @@ __all__ = [
     "PostingBatch",
     "QualitativeLevel",
     "QuerySignature",
+    "RenderedBriefOutputs",
     "ResolvedLocation",
     "SAFE_ROLE_SYNONYMS",
     "SKILL_ALIAS_MAP_VERSION",
@@ -201,6 +210,7 @@ __all__ = [
     "assess_postings_sufficiency",
     "assess_hiring_outlook",
     "bind_adzuna_tool_to_model",
+    "build_brief_slug",
     "build_deterministic_insights",
     "build_deterministic_summary_fallback",
     "build_hiring_recommendations",
@@ -227,6 +237,7 @@ __all__ = [
     "derive_overall_confidence",
     "evaluate_market_confidence",
     "evaluate_sufficiency",
+    "escape_markdown",
     "extract_essential_constraints",
     "filter_postings",
     "filter_state_postings",
@@ -241,6 +252,9 @@ __all__ = [
     "merge_skill_extraction_batches",
     "normalize_posting_salary",
     "query_signature",
+    "render_brief",
+    "render_brief_json",
+    "render_brief_markdown",
     "requires_batching",
     "resolve_location_and_country",
     "route_extraction_mode",

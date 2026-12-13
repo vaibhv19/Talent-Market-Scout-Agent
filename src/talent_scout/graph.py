@@ -26,6 +26,7 @@ from talent_scout.nodes.clarification import (
 from talent_scout.nodes.clarity_evaluator import clarity_evaluator_node
 from talent_scout.nodes.job_fetcher import job_fetcher_node, make_job_fetcher_node
 from talent_scout.nodes.post_filter import post_filter_node
+from talent_scout.nodes.report_renderer import report_renderer_node
 from talent_scout.nodes.request_intake import request_intake_node
 from talent_scout.nodes.search_broadener import search_broadener_node
 from talent_scout.nodes.search_planner import search_planner_node
@@ -83,20 +84,6 @@ def brief_generator_stub(state: AgentState) -> dict[str, object]:
         updates["degraded_mode"] = True
         updates["overall_confidence"] = state["overall_confidence"] or "LOW"
     return updates
-
-
-def report_renderer_stub(state: AgentState) -> dict[str, object]:
-    """Stub for ``report_renderer`` (Task 55): sets terminal ``run_status`` cleanly."""
-    if state["is_fatal_error"]:
-        terminal_status = "failed"
-    elif state["degraded_mode"]:
-        terminal_status = "degraded_completed"
-    else:
-        terminal_status = "completed"
-    return {
-        "current_stage": "report_renderer",
-        "run_status": terminal_status,
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -280,7 +267,7 @@ def build_graph(
     builder.add_node("skill_extractor", active_skill_extractor)
     builder.add_node("analytics", analytics_node)
     builder.add_node("brief_generator", brief_generator_stub)
-    builder.add_node("report_renderer", report_renderer_stub)
+    builder.add_node("report_renderer", report_renderer_node)
 
     builder.add_edge(START, "request_intake")
     builder.add_conditional_edges(

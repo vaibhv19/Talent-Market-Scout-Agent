@@ -22,6 +22,7 @@ from talent_scout.nodes.job_fetcher import (
     make_job_fetcher_node,
 )
 from talent_scout.nodes.post_filter import post_filter_node
+from talent_scout.nodes.report_renderer import report_renderer_node
 from talent_scout.nodes.request_intake import request_intake_node
 from talent_scout.nodes.search_broadener import search_broadener_node
 from talent_scout.nodes.search_planner import (
@@ -58,6 +59,7 @@ __all__ = [
     "make_skill_extractor_node",
     "normalize_clarification_resume_payload",
     "post_filter_node",
+    "report_renderer_node",
     "request_intake_node",
     "search_broadener_node",
     "search_planner_node",
