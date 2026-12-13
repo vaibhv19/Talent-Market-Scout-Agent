@@ -1096,5 +1096,169 @@ def test_task61_multi_period_disclosed_normalization_unlocks_salary_band_at_thre
     assert_brief_evidence_integrity(res.market_brief, res.state["filtered_postings"], verified_disclosed_salary_count=4)
 
 
+# ---------------------------------------------------------------------------
+# Task 62 — API Rate Limit, Timeout, or Error
+# ---------------------------------------------------------------------------
+
+
+def test_task62_graph_handles_api_429_timeout_auth_malformed_and_partial_retry_failure_safely() -> None:
+    from langchain_core.messages import AIMessage
+    from pydantic import SecretStr
+    import pytest
+    import requests
+
+    from talent_scout.config.settings import ConfigError, Settings, load_settings
+    from talent_scout.tools import ADZUNA_SEARCH_TOOL_NAME, AdzunaClient, create_adzuna_search_tool
+
+    secret_app_id = "secret_app_id_9988"
+    secret_app_key = "secret_app_key_7766"
+    secret_gemini_key = "secret_gemini_key_5544"
+
+    class _EchoToolModel:
+        def invoke(self, messages: Any) -> AIMessage:
+            text = str(messages[-1].content)
+            vals = {}
+            for line in text.splitlines():
+                if line.strip().startswith("- ") and ": " in line:
+                    k, v = line.strip()[2:].split(": ", 1)
+                    vals[k.strip()] = v.strip()
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": ADZUNA_SEARCH_TOOL_NAME,
+                        "args": {
+                            "country_code": vals["country_code"],
+                            "primary_query": vals["primary_query"],
+                            "location_filter": vals["location_filter"],
+                            "results_per_page": int(vals["results_per_page"]),
+                            "max_days_old": None if vals["max_days_old"] == "omit" else int(vals["max_days_old"]),
+                            "page": 1,
+                            "retrieval_key": vals["retrieval_key"],
+                        },
+                        "id": f"call_{vals['retrieval_key']}",
+                        "type": "tool_call",
+                    }
+                ],
+            )
+
+    def _run_with_http(http_fn: Any, *, max_retries: int = 0, thread_id: str) -> Any:
+        settings = Settings(
+            adzuna_app_id=SecretStr(secret_app_id),
+            adzuna_app_key=SecretStr(secret_app_key),
+            gemini_api_key=SecretStr(secret_gemini_key),
+        )
+        client = AdzunaClient(
+            settings=settings,
+            http_get=http_fn,
+            max_retries=max_retries,
+            sleep_fn=lambda _s: None,
+        )
+        tool = create_adzuna_search_tool(client=client)
+        runner = TalentMarketScoutRunner(bound_model=_EchoToolModel(), adzuna_tool=tool)
+        return runner.start_run(
+            thread_id=thread_id,
+            raw_request={"role": "Data Analyst", "location": "Bengaluru", "currency": "INR"},
+        )
+
+    class _Resp:
+        def __init__(self, status_code: int, *, json_data: Any = None, json_err: Exception | None = None, text: str = "") -> None:
+            self.status_code = status_code
+            self.reason = "Error" if status_code != 200 else "OK"
+            self._json_data = json_data
+            self._json_err = json_err
+            self.text = text
+
+        def json(self) -> Any:
+            if self._json_err is not None:
+                raise self._json_err
+            return self._json_data
+
+    # 1. Persistent 429 rate limit exhausts max_retries=2 cleanly without fabricating brief or leaking secrets.
+    calls_429 = 0
+
+    def _always_429(*_a: Any, **_kw: Any) -> _Resp:
+        nonlocal calls_429
+        calls_429 += 1
+        return _Resp(429, text=f"429 throttled app_id={secret_app_id}&app_key={secret_app_key}")
+
+    res_429 = _run_with_http(_always_429, max_retries=2, thread_id="task62-429")
+    assert calls_429 == 3  # 1 initial + 2 retries max
+    assert res_429.state["is_fatal_error"] is True
+    assert res_429.state["run_status"] == "failed"
+    assert res_429.market_brief is None
+    assert res_429.state["filtered_postings"] == []
+    joined_err = " ".join(res_429.state["errors"])
+    assert secret_app_id not in joined_err
+    assert secret_app_key not in joined_err
+
+    # 2. Auth 401 never retries even with max_retries=3.
+    calls_401 = 0
+
+    def _always_401(*_a: Any, **_kw: Any) -> _Resp:
+        nonlocal calls_401
+        calls_401 += 1
+        return _Resp(401, text=f"bad key {secret_app_key}")
+
+    res_401 = _run_with_http(_always_401, max_retries=3, thread_id="task62-401")
+    assert calls_401 == 1
+    assert res_401.state["is_fatal_error"] is True
+    assert res_401.market_brief is None
+    assert secret_app_key not in " ".join(res_401.state["errors"])
+
+    # 3. Invalid JSON stops cleanly on first failure without retry.
+    calls_json = 0
+
+    def _bad_json(*_a: Any, **_kw: Any) -> _Resp:
+        nonlocal calls_json
+        calls_json += 1
+        return _Resp(200, json_err=ValueError("invalid json"))
+
+    res_json = _run_with_http(_bad_json, max_retries=3, thread_id="task62-json")
+    assert calls_json == 1
+    assert res_json.state["is_fatal_error"] is True
+    assert res_json.market_brief is None
+
+    # 4. Partial retrieval (Attempt 0 returns 4 postings -> Retry 1 raises ReadTimeout) halts cleanly
+    # and never masquerades the partial 4-posting sample as a completed market brief.
+    partial_calls = 0
+
+    def _partial_then_timeout(*_a: Any, **_kw: Any) -> _Resp:
+        nonlocal partial_calls
+        partial_calls += 1
+        if partial_calls == 1:
+            return _Resp(
+                200,
+                json_data={
+                    "count": 4,
+                    "results": [
+                        {
+                            "id": f"part-{i}",
+                            "title": "Data Analyst",
+                            "company": {"display_name": f"Co {i}"},
+                            "location": {"display_name": "Bengaluru, India"},
+                        }
+                        for i in range(4)
+                    ],
+                },
+            )
+        raise requests.ReadTimeout(f"read timeout with app_id={secret_app_id}")
+
+    res_partial_fail = _run_with_http(_partial_then_timeout, max_retries=0, thread_id="task62-partial-timeout")
+    assert partial_calls == 2
+    assert res_partial_fail.state["is_fatal_error"] is True
+    assert res_partial_fail.state["run_status"] == "failed"
+    assert res_partial_fail.market_brief is None
+    assert secret_app_id not in " ".join(res_partial_fail.state["errors"])
+
+    # 5. Missing credential configuration fails cleanly pre-request.
+    with pytest.raises(ConfigError):
+        load_settings(
+            load_dotenv_file=False,
+            environ={"ADZUNA_APP_ID": "", "ADZUNA_APP_KEY": "", "GEMINI_API_KEY": ""},
+        )
+
+
+
 
 

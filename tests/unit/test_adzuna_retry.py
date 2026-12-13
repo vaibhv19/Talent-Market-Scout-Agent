@@ -455,3 +455,107 @@ def test_request_validation_errors_make_zero_attempts_and_zero_sleeps() -> None:
 
     assert calls == 0
     assert delays == []
+
+
+@pytest.mark.parametrize(
+    "transient_exc",
+    [
+        lambda: requests.ConnectTimeout(f"connect timed out app_id={TEST_APP_ID}"),
+        lambda: requests.ReadTimeout(f"read timed out app_key={TEST_APP_KEY}"),
+        lambda: _FakeResponse(status_code=504, reason="Gateway Timeout"),
+    ],
+)
+def test_task62_connect_read_timeouts_and_504_respect_dev_no_retry_and_enabled_cap(
+    transient_exc: Any,
+) -> None:
+    # Development default enforces NO_RETRY_POLICY unless explicitly enabled.
+    dev_calls = 0
+
+    def fail_dev(*_a: Any, **_kw: Any) -> _FakeResponse:
+        nonlocal dev_calls
+        dev_calls += 1
+        outcome = transient_exc()
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    dev_client = AdzunaClient(settings=_make_settings(app_env="development"), http_get=fail_dev)
+    assert dev_client.retry_policy == NO_RETRY_POLICY
+    with pytest.raises((AdzunaNetworkError, AdzunaHTTPError)) as dev_err:
+        dev_client.fetch_postings(_make_plan())
+    assert dev_calls == 1
+    assert TEST_APP_ID not in str(dev_err.value)
+    assert TEST_APP_KEY not in str(dev_err.value)
+
+    # With retries enabled, retry attempts stay bounded at max_retries.
+    retry_calls = 0
+    delays: list[float] = []
+
+    def fail_then_recover(*_a: Any, **_kw: Any) -> _FakeResponse:
+        nonlocal retry_calls
+        retry_calls += 1
+        if retry_calls <= 2:
+            outcome = transient_exc()
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+        return _FakeResponse(status_code=200, json_data=_ok_payload())
+
+    retry_client = AdzunaClient(
+        settings=_make_settings(app_env="development"),
+        http_get=fail_then_recover,
+        retry_policy=RetryPolicy(max_retries=2, initial_delay_seconds=0.25, backoff_multiplier=2.0, max_delay_seconds=1.0),
+        sleep_fn=delays.append,
+    )
+    ok_res = retry_client.fetch_postings(_make_plan())
+    assert len(ok_res.postings) == 1
+    assert retry_calls == 3
+    assert delays == [0.25, 0.5]
+
+
+def test_task62_malformed_schema_missing_fields_and_empty_successful_response() -> None:
+    calls = 0
+
+    def empty_ok(*_a: Any, **_kw: Any) -> _FakeResponse:
+        nonlocal calls
+        calls += 1
+        return _FakeResponse(status_code=200, json_data={"count": 0, "results": []})
+
+    client_empty = AdzunaClient(settings=_make_settings(), http_get=empty_ok, max_retries=2)
+    res_empty = client_empty.fetch_postings(_make_plan())
+    assert res_empty.postings == []
+    assert res_empty.api_total_count == 0
+    assert calls == 1
+
+    # Missing required fields inside result rows skip malformed items without crashing.
+    partial_malformed = {
+        "count": 3,
+        "results": [
+            {"title": "Missing ID"},
+            {"id": "no-title-1"},
+            {"id": "valid-1", "title": "Data Analyst", "company": {"display_name": "Acme"}},
+        ],
+    }
+    client_partial = AdzunaClient(
+        settings=_make_settings(),
+        http_get=lambda *_a, **_kw: _FakeResponse(status_code=200, json_data=partial_malformed),
+    )
+    res_partial = client_partial.fetch_postings(_make_plan())
+    assert res_partial.skipped_records_count == 2
+    assert len(res_partial.postings) == 1
+    assert res_partial.postings[0].posting_id == "valid-1"
+    assert len(res_partial.parse_warnings) == 2
+
+    # Top-level non-list 'results' fails fast as non-retryable AdzunaResponseFormatError.
+    bad_schema_calls = 0
+
+    def bad_schema(*_a: Any, **_kw: Any) -> _FakeResponse:
+        nonlocal bad_schema_calls
+        bad_schema_calls += 1
+        return _FakeResponse(status_code=200, json_data={"count": 5, "results": {"unexpected": "dict"}})
+
+    client_bad = AdzunaClient(settings=_make_settings(), http_get=bad_schema, max_retries=3)
+    with pytest.raises(AdzunaResponseFormatError):
+        client_bad.fetch_postings(_make_plan())
+    assert bad_schema_calls == 1
+
