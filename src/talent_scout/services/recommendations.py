@@ -57,6 +57,10 @@ _SENIORITY_MODIFIERS: frozenset[str] = frozenset(
     }
 )
 
+_ALLOWED_SUFFIX_VARIANT_TOKENS: frozenset[str] = frozenset(
+    {"i", "ii", "iii", "iv", "1", "2", "3", "4"}
+)
+
 _SOFT_CANONICAL_NAMES: frozenset[str] = frozenset(
     v.lower() for v in GENERIC_SOFT_SKILL_ALIASES.values()
 )
@@ -113,7 +117,8 @@ def build_suggested_job_title(
         candidate_tokens = set(re.findall(r"[a-z0-9+#.]+", lowered))
         if not primary_tokens.issubset(candidate_tokens):
             continue
-        if len(candidate_tokens) > len(primary_tokens) + 2:
+        extra_tokens = candidate_tokens - primary_tokens
+        if not extra_tokens.issubset(_ALLOWED_SUFFIX_VARIANT_TOKENS):
             continue
         variant_counts[lowered] += 1
         variant_display.setdefault(lowered, cleaned_title)

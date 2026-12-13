@@ -1,0 +1,154 @@
+"""High-level thread-scoped workflow runner and artifact exporter (Task 56).
+
+Wraps ``compile_graph``, ``invoke_with_thread``, ``resume_clarification``, and
+``get_thread_state`` cleanly for offline tests, CLI harnesses, sample runs, and the
+recommended Streamlit frontend without exposing secrets or calling external APIs directly.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.graph.state import CompiledStateGraph
+
+from talent_scout.graph import (
+    compile_graph,
+    get_thread_state,
+    invoke_with_thread,
+    resume_clarification,
+)
+from talent_scout.schemas.brief import TalentMarketBrief
+from talent_scout.schemas.state import AgentState, create_initial_state
+from talent_scout.services.renderer import build_brief_slug
+
+
+@dataclass(frozen=True)
+class BriefExecutionResult:
+    """Normalized execution outcome returned by :class:`TalentMarketScoutRunner`."""
+
+    thread_id: str
+    interrupted: bool
+    interrupt_payload: Any | None
+    state: dict[str, Any]
+    market_brief: TalentMarketBrief | None
+    brief_json: str | None
+    brief_markdown: str | None
+
+
+def _parse_execution_outcome(thread_id: str, final_state: dict[str, Any]) -> BriefExecutionResult:
+    interrupts = final_state.get("__interrupt__")
+    if interrupts:
+        first = interrupts[0]
+        payload = getattr(first, "value", first)
+        return BriefExecutionResult(
+            thread_id=thread_id,
+            interrupted=True,
+            interrupt_payload=payload,
+            state=final_state,
+            market_brief=None,
+            brief_json=None,
+            brief_markdown=None,
+        )
+
+    raw_brief = final_state.get("market_brief")
+    brief: TalentMarketBrief | None = None
+    if isinstance(raw_brief, TalentMarketBrief):
+        brief = raw_brief
+    elif isinstance(raw_brief, Mapping):
+        brief = TalentMarketBrief.model_validate(raw_brief)
+
+    return BriefExecutionResult(
+        thread_id=thread_id,
+        interrupted=False,
+        interrupt_payload=None,
+        state=final_state,
+        market_brief=brief,
+        brief_json=final_state.get("brief_json"),
+        brief_markdown=final_state.get("brief_markdown"),
+    )
+
+
+class TalentMarketScoutRunner:
+    """Managed session runner around a compiled ``MemorySaver`` Talent Market Scout graph."""
+
+    def __init__(
+        self,
+        *,
+        compiled_graph: CompiledStateGraph | None = None,
+        checkpointer: BaseCheckpointSaver | None = None,
+        bound_model: Any | None = None,
+        adzuna_tool: Any | None = None,
+        skill_extractor_llm: Any | None = None,
+        brief_generator_llm: Any | None = None,
+        job_fetcher: Any | None = None,
+        skill_extractor: Any | None = None,
+        brief_generator: Any | None = None,
+    ) -> None:
+        self.graph: CompiledStateGraph = (
+            compiled_graph
+            if compiled_graph is not None
+            else compile_graph(
+                checkpointer=checkpointer,
+                bound_model=bound_model,
+                adzuna_tool=adzuna_tool,
+                skill_extractor_llm=skill_extractor_llm,
+                brief_generator_llm=brief_generator_llm,
+                job_fetcher=job_fetcher,
+                skill_extractor=skill_extractor,
+                brief_generator=brief_generator,
+            )
+        )
+
+    def start_run(
+        self,
+        *,
+        thread_id: str,
+        raw_request: Mapping[str, object],
+        initial_overrides: Mapping[str, object] | None = None,
+    ) -> BriefExecutionResult:
+        """Start a new brief run from a raw hiring request dict."""
+        overrides: dict[str, object] = {"raw_request": dict(raw_request)}
+        if initial_overrides:
+            overrides.update(initial_overrides)
+        initial_state: AgentState = create_initial_state(overrides)
+        final_state = invoke_with_thread(self.graph, initial_state, thread_id=thread_id)
+        return _parse_execution_outcome(thread_id, final_state)
+
+    def resume_run(
+        self,
+        *,
+        thread_id: str,
+        resume_payload: object,
+    ) -> BriefExecutionResult:
+        """Resume an interrupted run using ``Command(resume=resume_payload)``."""
+        final_state = resume_clarification(self.graph, resume_payload, thread_id=thread_id)
+        return _parse_execution_outcome(thread_id, final_state)
+
+    def inspect_state(self, *, thread_id: str) -> Any:
+        """Return the latest ``StateSnapshot`` for ``thread_id``."""
+        return get_thread_state(self.graph, thread_id=thread_id)
+
+
+def export_brief_artifacts(
+    result: BriefExecutionResult,
+    output_dir: Path,
+    *,
+    filename_stem: str | None = None,
+) -> tuple[Path, Path]:
+    """Write ``.json`` and ``.md`` brief outputs to ``output_dir`` cleanly."""
+    if result.market_brief is None or not result.brief_json or not result.brief_markdown:
+        raise ValueError("Cannot export brief artifacts before a validated brief is rendered.")
+    stem = filename_stem or build_brief_slug(
+        result.market_brief.role,
+        result.market_brief.location,
+    )
+    output_dir.mkdir(parents=True, exist_ok=True)
+    json_path = output_dir / f"{stem}.json"
+    md_path = output_dir / f"{stem}.md"
+    json_path.write_text(result.brief_json, encoding="utf-8")
+    md_path.write_text(result.brief_markdown, encoding="utf-8")
+    return json_path, md_path

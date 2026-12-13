@@ -1,6 +1,7 @@
 """LangGraph workflow nodes for Talent Market Scout."""
 
 from talent_scout.nodes.analytics import analytics_node
+from talent_scout.nodes.brief_generator import brief_generator_node, make_brief_generator_node
 from talent_scout.nodes.clarification import (
     MAX_CLARIFICATION_ROUNDS,
     AnswerClassification,
@@ -43,6 +44,7 @@ __all__ = [
     "ClarificationAnswerAssessment",
     "analytics_node",
     "assess_clarification_answer",
+    "brief_generator_node",
     "build_clarification_interrupt_payload",
     "build_deterministic_search_plan",
     "build_job_fetcher_prompt",
@@ -54,6 +56,7 @@ __all__ = [
     "extract_batch_skills",
     "generate_search_plan_with_llm",
     "job_fetcher_node",
+    "make_brief_generator_node",
     "make_job_fetcher_node",
     "make_search_planner_node",
     "make_skill_extractor_node",

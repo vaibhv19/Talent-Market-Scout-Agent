@@ -19,6 +19,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, StateSnapshot
 
 from talent_scout.nodes.analytics import analytics_node
+from talent_scout.nodes.brief_generator import brief_generator_node, make_brief_generator_node
 from talent_scout.nodes.clarification import (
     clarification_node,
     normalize_clarification_resume_payload,
@@ -74,15 +75,6 @@ def search_approval_stub(state: AgentState) -> dict[str, object]:
     updates: dict[str, object] = {"current_stage": "search_approval"}
     if state["plan_approved"] is False:
         updates["run_status"] = "cancelled"
-    return updates
-
-
-def brief_generator_stub(state: AgentState) -> dict[str, object]:
-    """Stub for ``brief_generator`` (Tasks 49-54): preserves brief fields and degraded baseline."""
-    updates: dict[str, object] = {"current_stage": "brief_generator"}
-    if state["analysis_mode"] == "degraded_zero":
-        updates["degraded_mode"] = True
-        updates["overall_confidence"] = state["overall_confidence"] or "LOW"
     return updates
 
 
@@ -233,6 +225,8 @@ def build_graph(
     job_fetcher: Callable[[AgentState], dict[str, object]] | None = None,
     skill_extractor_llm: Any | None = None,
     skill_extractor: Callable[[AgentState], dict[str, object]] | None = None,
+    brief_generator_llm: Any | None = None,
+    brief_generator: Callable[[AgentState], dict[str, object]] | None = None,
 ) -> StateGraph[AgentState]:
     """Construct the uncompiled Talent Market Scout ``StateGraph`` over ``AgentState``."""
     builder: StateGraph[AgentState] = StateGraph(AgentState)
@@ -255,6 +249,15 @@ def build_graph(
             else skill_extractor_node
         )
     )
+    active_brief_generator = (
+        brief_generator
+        if brief_generator is not None
+        else (
+            make_brief_generator_node(brief_generator_llm)
+            if brief_generator_llm is not None
+            else brief_generator_node
+        )
+    )
 
     builder.add_node("request_intake", request_intake_node)
     builder.add_node("clarity_evaluator", clarity_evaluator_node)
@@ -266,7 +269,7 @@ def build_graph(
     builder.add_node("search_broadener", search_broadener_node)
     builder.add_node("skill_extractor", active_skill_extractor)
     builder.add_node("analytics", analytics_node)
-    builder.add_node("brief_generator", brief_generator_stub)
+    builder.add_node("brief_generator", active_brief_generator)
     builder.add_node("report_renderer", report_renderer_node)
 
     builder.add_edge(START, "request_intake")
@@ -349,6 +352,8 @@ def compile_graph(
     job_fetcher: Callable[[AgentState], dict[str, object]] | None = None,
     skill_extractor_llm: Any | None = None,
     skill_extractor: Callable[[AgentState], dict[str, object]] | None = None,
+    brief_generator_llm: Any | None = None,
+    brief_generator: Callable[[AgentState], dict[str, object]] | None = None,
 ) -> CompiledStateGraph:
     """Compile the ``StateGraph`` with an active ``MemorySaver`` checkpointer.
 
@@ -362,6 +367,8 @@ def compile_graph(
         job_fetcher=job_fetcher,
         skill_extractor_llm=skill_extractor_llm,
         skill_extractor=skill_extractor,
+        brief_generator_llm=brief_generator_llm,
+        brief_generator=brief_generator,
     ).compile(checkpointer=active_checkpointer)
 
 
