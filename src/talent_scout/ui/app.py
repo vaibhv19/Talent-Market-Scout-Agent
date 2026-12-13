@@ -20,6 +20,7 @@ from talent_scout.services.llm import (
     create_bound_adzuna_model,
     create_gemini_chat_model,
 )
+from talent_scout.services.memory_store import create_preference_store
 from talent_scout.services.renderer import render_brief
 from talent_scout.services.runner import BriefExecutionResult, TalentMarketScoutRunner
 from talent_scout.ui.components import (
@@ -48,7 +49,7 @@ _WIDGET_DEFAULTS: dict[str, object] = {
 
 
 def build_default_runner() -> TalentMarketScoutRunner:
-    """Build a live ``TalentMarketScoutRunner`` from validated ``Settings``.
+    """Build a live ``TalentMarketScoutRunner`` from validated ``Settings`` and ``InMemoryStore``.
 
     Never called at module import time; external clients are instantiated lazily on
     first valid execution and retained in ``st.session_state`` across reruns.
@@ -62,12 +63,14 @@ def build_default_runner() -> TalentMarketScoutRunner:
         adzuna_tool=adzuna_tool,
         skill_extractor_llm=skill_extractor_llm,
         brief_generator_llm=brief_generator_llm,
+        store=create_preference_store(),
     )
 
 
 def _init_session_state() -> None:
     """Initialize run-scoped controller keys in ``st.session_state``."""
     defaults: dict[str, object] = {
+        "ui_user_id": str(uuid.uuid4()),
         "ui_thread_id": str(uuid.uuid4()),
         "ui_run_status": "initialized",
         "ui_interrupt_payload": None,
@@ -292,11 +295,17 @@ def _handle_intake_submit(
         plan_approval_enabled = bool(st.session_state.get("ui_plan_approval_enabled", True))
         with st.status("Running Talent Market Scout...", expanded=True) as status_box:
             st.write("Validating request clarity and preparing search...")
-            result = active_runner.start_run(
-                thread_id=thread_id,
-                raw_request=validated_request,
-                initial_overrides={"plan_approval_enabled": plan_approval_enabled},
-            )
+            start_kwargs: dict[str, Any] = {
+                "thread_id": thread_id,
+                "raw_request": validated_request,
+                "initial_overrides": {"plan_approval_enabled": plan_approval_enabled},
+            }
+            if getattr(active_runner, "store", None) is not None:
+                start_kwargs["user_id"] = (
+                    getattr(active_runner, "user_id", None)
+                    or str(st.session_state["ui_user_id"])
+                )
+            result = active_runner.start_run(**start_kwargs)
             _apply_execution_result(result)
             _update_status_box_after_run(status_box, interrupted=result.interrupted)
     except (ConfigError, LLMConfigurationError) as exc:
@@ -380,10 +389,16 @@ def _handle_interrupt_resume(
     try:
         with st.status(status_title, expanded=True) as status_box:
             st.write(progress_text)
-            result = active_runner.resume_run(
-                thread_id=thread_id,
-                resume_payload=resume_payload,
-            )
+            resume_kwargs: dict[str, Any] = {
+                "thread_id": thread_id,
+                "resume_payload": resume_payload,
+            }
+            if getattr(active_runner, "store", None) is not None:
+                resume_kwargs["user_id"] = (
+                    getattr(active_runner, "user_id", None)
+                    or str(st.session_state["ui_user_id"])
+                )
+            result = active_runner.resume_run(**resume_kwargs)
             _apply_execution_result(result)
             _update_status_box_after_run(status_box, interrupted=result.interrupted)
     except (ConfigError, LLMConfigurationError) as exc:

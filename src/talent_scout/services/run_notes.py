@@ -179,6 +179,14 @@ def build_run_notes(
             f"[user_preference] Applied stored preferences: {pref_summary}.",
         )
 
+    for raw_event in state.get("run_notes") or ():
+        if not isinstance(raw_event, Mapping):
+            continue
+        if raw_event.get("stage") == "preference_loader":
+            msg = raw_event.get("message")
+            if isinstance(msg, str) and msg.strip().startswith("[user_preference]"):
+                _append_unique_redacted(assumptions, seen_assumptions, msg.strip())
+
     plan = state.get("search_plan")
     country_code = (
         getattr(plan, "country_code", None)
