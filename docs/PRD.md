@@ -189,9 +189,9 @@ A collection of evidence-backed market insights. Every insight item **must** con
 
 ### F. Recommendations
 Actionable guidance tailored for the Joveo CSM and client:
-- **Suggested job title:** Recommended primary posting title (and optional high-performing variants) aligned with market phrasing.
-- **Recommended salary band:** Evidence-based target compensation range aligned with the analysed market benchmarks and consistent currency/period.
-- **Skills to emphasize in the job description:** Priority skills recommended for inclusion in the client's job ad based on observed market frequency and role alignment.
+- **Suggested job title:** Primary title grounded in clarified `effective_role` (supporting recurring equivalent title context may be noted without silently altering role, specialization, or seniority; scalar schema preserved per `Decision D-14`).
+- **Recommended salary band:** Evidence-based `P25–P75` target compensation range in consistent currency/period grounded strictly in at least `3` verified employer-disclosed, closed-range records (or exact `"Insufficient disclosed salary data"` below `3`, never predicted pay, per `D-05`, `D-10`, `D-14`).
+- **Skills to emphasize in the job description:** Up to `5` priority normalized **technical** skills ranked descending from observed market frequency (excluding generic soft skills per `D-03` and permitting `[]` in zero-posting mode, per `D-14`).
 
 ### G. Hiring Outlook
 - **Classification:** **Exactly one** of Joveo's three standardized classifications:
@@ -355,7 +355,7 @@ Confidence classification must depend holistically on three dimensions of the un
 2. **Coverage:** The share of analysed postings containing the required signal (e.g., disclosed compensation coverage or non-truncated skill text).
 3. **Consistency:** Agreement across postings (e.g., tight compensation interquartile range vs. wide dispersion, or clear consensus on core skills vs. fragmented requirements).
 
-> **Pending Design Decision:** Exact numerical thresholds mapping `(posting count, coverage %, consistency)` to `HIGH`, `MEDIUM`, and `LOW` are intentionally **not** hardcoded in this PRD and remain a pending design decision to be calibrated during the implementation phase.
+> **Engineering Baseline Status (`Decision D-12 — RESOLVED: User approved`):** Quantitative thresholds mapping `(supporting posting count, insight coverage %, consistency)`, truncation/predicted-heavy caps, and core-dimension aggregation rules are formally calibrated as approved project engineering baselines in [`docs/CONFIDENCE_THRESHOLDS.md`](docs/CONFIDENCE_THRESHOLDS.md) (distinct from official Joveo corporate standards and subject to post-validation recalibration).
 
 ---
 
@@ -371,7 +371,7 @@ Section G of every Talent Market Brief must assign **exactly one** of Joveo's th
 
 ### 11.1 Evidence Grounding & Pending Calibration
 - The selected Hiring Outlook classification must be explicitly supported by the observed evidence (posting volume, employer competition, salary dispersion/disclosure, skill scarcity, and any zero/low-supply signals) and accompanied by a concise **one-line justification**.
-- **Pending Design Decision:** Exact numerical scoring rules or boundary thresholds for choosing between `FAVOURABLE`, `COMPETITIVE`, and `HARD TO FILL` are intentionally not specified here and remain to be designed and documented during implementation.
+- **Engineering Baseline Status (`Decision D-13 — RESOLVED: User approved`):** Deterministic observed-sample signal-derivation rules mapping Phase 5 analytics into `OutlookSignals` (describing the observed posting sample rather than actual candidate availability, with zero external salary benchmarks) and strict precedence rules are formally documented in [`docs/HIRING_OUTLOOK_RULES.md`](docs/HIRING_OUTLOOK_RULES.md), distinct from Joveo's official qualitative definitions and subject to post-validation recalibration.
 
 ---
 
@@ -445,8 +445,8 @@ Acceptance criteria are structured directly around Joveo's technical assessment 
 
 The following implementation details are intentionally left open at the PRD stage and must be resolved in the technical design phase before coding:
 
-1. **Confidence Classification Thresholds (Section 10):** Exact quantitative rules (minimum posting counts, salary/description coverage percentages, and variance bounds) distinguishing `HIGH`, `MEDIUM`, and `LOW` confidence tags.
-2. **Hiring Outlook Calibration Logic (Section 11):** Exact analytical rubric or weighting across market volume, employer concentration, recency, and salary competitiveness used to select `FAVOURABLE`, `COMPETITIVE`, or `HARD TO FILL`.
+1. **Confidence Classification Thresholds (Section 10):** Resolved for implementation via **`Decision D-12`** in `docs/CONFIDENCE_THRESHOLDS.md` *(approved engineering baseline; post-validation recalibration preserved)*.
+2. **Hiring Outlook Calibration Logic (Section 11):** Resolved for implementation via **`Decision D-13`** in `docs/HIRING_OUTLOOK_RULES.md` *(observed-sample deterministic derivation & precedence; no external benchmarks)*.
 3. **Posting Sufficiency Threshold & Broadening Order (FR-11, FR-12):** Minimum count of relevant deduplicated postings required before triggering query broadening, and exact sequence of broadening strategies across the maximum 2 retries (e.g., title relaxation -> location expansion -> date window expansion).
 4. **Pagination & Fetch Cap Policy (FR-05, FR-13):** Target number of Adzuna pages/postings fetched per standard query versus high-volume markets, and exact batch size used when >200 postings are retrieved.
 5. **Currency & Salary Period Normalization Rules (Section 5C, UC-03):** Exact handling of cross-currency conversion (fixed lookup vs. FX handling vs. reporting in native currency with disclaimer) and treatment of `salary_is_predicted="1"` records in primary vs. secondary compensation metrics.

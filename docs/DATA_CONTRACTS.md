@@ -180,7 +180,7 @@ All analytics models are **100% deterministic Python outputs** (`NFR-02`). LLM n
 | `evidence_quantity` | `int` | Required | `0` | Integer `ge=0` (analysed unique postings). |
 | `salary_disclosure_pct` | `float` | Required | `0.0` | Float `0.0`–`100.0`. |
 | `description_truncated_pct` | `float` | Required | `0.0` | Float `0.0`–`100.0`. |
-| `consistency_note` | `str` | Required | — | Qualitative summary of dispersion/agreement across postings (`PRD` §10.1; numerical thresholds **Decision pending**). |
+| `consistency_note` | `str` | Required | — | Deterministic summary of dispersion/agreement across postings (`CONFIDENCE_THRESHOLDS.md` §2C, `Decision D-12 — RESOLVED: User approved`). |
 | `recommended_baseline_confidence` | `Literal["HIGH", "MEDIUM", "LOW"]` | Required | `"LOW"` | Deterministic floor/baseline (`"LOW"` when `degraded_mode=True`). |
 
 ---
@@ -196,10 +196,10 @@ All analytics models are **100% deterministic Python outputs** (`NFR-02`). LLM n
   - `confidence: Literal["HIGH", "MEDIUM", "LOW"]`
   - `supporting_postings_count: int` (`ge=0`)
   - `evidence_references: list[EvidenceReference]` (model validator: must be non-empty when `supporting_postings_count > 0`; may be `[]` only in zero-posting degraded mode).
-- **`HiringRecommendations` (Section F):**
-  - `suggested_job_title: str` (`min_length=1`)
-  - `recommended_salary_band: str` (formatted range in consistent currency/period, or explicit `"Insufficient disclosed salary data"` caveat when unavailable)
-  - `skills_to_emphasize: list[str]` (empty `[]` allowed in zero-posting degraded mode)
+- **`HiringRecommendations` (Section F — `Decision D-14 — RESOLVED: User approved`):**
+  - `suggested_job_title: str` (`min_length=1`; primary title uses clarified `effective_role`; observed recurring equivalent titles may appear as supporting context without silently altering requested role, specialization, or seniority; preserves single scalar `str` field).
+  - `recommended_salary_band: str` (requires minimum **`3`** eligible, employer-disclosed, closed-range salary records in consistent currency & normalized period with valid quartiles excluding predicted/unknown classifications per `D-05` & `D-10`; below `3`, returns exact **`"Insufficient disclosed salary data"`**; at least `3` formats `P25–P75`, transparently reporting equal bounds if `P25 == P75` without fabricating a wider band).
+  - `skills_to_emphasize: list[str]` (`max_length=5`; ranked descending by `posting_count` strictly from normalized technical `TalentMarketBrief.skills` excluding soft skills per `D-03`, never invented; `[]` allowed in `degraded_zero`).
 - **`SearchExpansion` (Section H item):**
   - `attempt: int` (`0 <= attempt <= 2`; `0` for initial search, `1..2` for broadening retries per `FR-12`)
   - `query: str` (`min_length=1`)
@@ -245,8 +245,9 @@ All analytics models are **100% deterministic Python outputs** (`NFR-02`). LLM n
   - Counts (`analysed_postings_count`, `duplicates_removed_count`, `supporting_postings_count`, `broadening_attempt`): `ge=0`; `broadening_attempt <= 2` (`FR-12`).
   - Percentages (`disclosure_pct`, `predicted_share_pct`, `share_pct`, `description_truncated_pct`): `0.0 <= x <= 100.0`.
   - Salaries (`salary_min`, `salary_max`, `median_salary`, `p25_salary`, `p75_salary`): `ge=0.0`, with cross-field check `p25 <= median <= p75` and `salary_min <= salary_max` when non-`None`.
+  - Recommendations (`Decision D-14`): `len(skills_to_emphasize) <= 5` (technical `TalentMarketBrief.skills` only, sorted descending by frequency); `recommended_salary_band == "Insufficient disclosed salary data"` whenever `< 3` eligible closed-range disclosed salary records exist.
   - Clarification questions: `1 <= len(questions) <= 3` whenever clarification is triggered (`FR-03`).
-  - Unresolved quantitative cutoffs (sufficiency threshold, `HIGH`/`MEDIUM`/`LOW` numeric thresholds, Hiring Outlook numeric scoring, fetch page cap): **Decision pending** (not enforced as arbitrary constants in schemas).
+  - Phase 6 confidence & outlook thresholds follow approved baselines `D-12` (`CONFIDENCE_THRESHOLDS.md`) and `D-13` (`HIRING_OUTLOOK_RULES.md`); unresolved downstream items (`D-07`, `D-08`, `D-11`) remain deferred.
 - **Enum / Literal Values:** `overall_confidence` and `MarketInsight.confidence` accept strictly `"HIGH" | "MEDIUM" | "LOW"`. `hiring_outlook` accepts strictly `"FAVOURABLE" | "COMPETITIVE" | "HARD TO FILL"`.
 - **Date & Timestamp Formats:** All timestamps (`created_at`, `oldest_posting_at`, `newest_posting_at`, `generated_at`) use timezone-aware UTC ISO-8601 `datetime` objects (normalizing trailing `"Z"` to `"+00:00"` during parsing, matching `probe_adzuna.py`).
 - **Missing Salary & Incomplete Adzuna Records:** Records missing `salary_min`/`salary_max` pass `PostingRecord` validation with `None` values, `salary_period` defaults to `"unknown"` when period is unverified, and missing `salary_is_predicted` stays `None` (never silently converted to `False`). Unknown salary metadata cannot enter verified compensation benchmarks (`median_salary`, `p25_salary`, `p75_salary`, `disclosed_salary_count`). Records missing critical identifiers (`id` or `title`) are skipped with a logged warning rather than crashing the batch.
@@ -520,6 +521,5 @@ flowchart LR
 ### 6.2 Pending Rules Preserved (Not Invented)
 - Single-page retrieval cap (`D-04` **RESOLVED — User approved, Option A**): default `target_posting_count=50`, maximum `1` page per attempt, no automatic pagination; additional retrieval happens only via bounded broadening. Exact chunk size for `>200`-posting batch processing (`FR-13`) remains open for Task 44.
 - Exact `max_days_old` recency default and `recent_postings_share_pct` window.
-- Compensation analytics rules (`D-01`, `D-05`, `D-06`, `D-10` **RESOLVED — User approved**) and country-code resolution (`search_planner` / `location_resolver.py` implemented; cross-currency FX conversion remains unsupported/forbidden without an explicit FX source).
-- Quantitative thresholds for `HIGH` / `MEDIUM` / `LOW` confidence (`PRD` §10) and Hiring Outlook calibration (`PRD` §11).
-- Exact broadening strategy sequence (`broadening_strategy` order across max 2 retries, `PRD` §16.3) and `FR-27` structured-output repair retry count.
+- Compensation analytics, confidence calibration, hiring outlook signal derivation, and recommendation evidence policies (`D-01`, `D-02`, `D-03`, `D-05`, `D-06`, `D-10`, **`D-12`**, **`D-13`**, **`D-14`** **RESOLVED — User approved**) and country-code resolution (`search_planner` / `location_resolver.py` implemented; cross-currency FX conversion remains unsupported/forbidden without an explicit FX source; external salary benchmarks prohibited under `D-13`).
+- Remaining deferred/open downstream details (`D-07`, `D-08`, `D-11`, optional `FR-27` repair retry count) belong to later phases.

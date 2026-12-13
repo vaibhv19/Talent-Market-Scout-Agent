@@ -208,6 +208,27 @@ def make_search_planner_node(
                         "event_id": "search_planner_error",
                         "stage": "search_planner",
                         "message": error_message,
+                        "timestamp": _utc_now_iso(),
+                        "level": "error",
+                    }
+                ],
+                "completed_at": state.get("completed_at") or _utc_now_iso(),
+            }
+        except Exception as exc:
+            error_message = redact_secrets(
+                f"Search planning LLM failure ({type(exc).__name__}): {exc}"
+            )
+            return {
+                "current_stage": "search_planner",
+                "run_status": "failed",
+                "is_fatal_error": True,
+                "errors": [error_message],
+                "run_notes": [
+                    {
+                        "event_id": "search_planner_error",
+                        "stage": "search_planner",
+                        "message": error_message,
+                        "timestamp": _utc_now_iso(),
                         "level": "error",
                     }
                 ],

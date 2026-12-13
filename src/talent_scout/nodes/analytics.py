@@ -14,12 +14,14 @@ from datetime import datetime, timezone
 
 from pydantic import BaseModel
 
+from talent_scout.schemas.analytics import NormalizedSkillFrequency
 from talent_scout.schemas.state import (
     AgentState,
     PostingRecordState,
     RunNoteEvent,
 )
 from talent_scout.services.compensation import analyze_compensation
+from talent_scout.services.confidence import evaluate_market_confidence
 from talent_scout.services.demand_analytics import compute_demand_stats
 from talent_scout.services.skill_normalization import (
     count_normalized_skills,
@@ -74,16 +76,19 @@ def analytics_node(state: AgentState) -> dict[str, object]:
     }
 
     extracted_skills = list(state.get("extracted_posting_skills") or ())
+    confidence_extracted_skills = extracted_skills
     if state.get("analysis_mode") == "degraded_zero" or analysed_count == 0:
         updates["normalized_skill_counts"] = []
         updates["normalized_soft_skill_counts"] = []
         updates["skill_variant_merges"] = {}
+        confidence_extracted_skills = []
     elif extracted_skills:
         valid_ids = {pid for p in filtered_postings if (pid := _extract_posting_id(p))}
         merged_extractions, merge_warnings = merge_skill_extraction_batches(
             [extracted_skills],
             valid_posting_ids=valid_ids,
         )
+        confidence_extracted_skills = merged_extractions
         skill_result = count_normalized_skills(
             merged_extractions,
             total_postings_analysed=analysed_count,
@@ -97,6 +102,30 @@ def analytics_node(state: AgentState) -> dict[str, object]:
         all_skill_warnings = [*merge_warnings, *skill_result.warnings]
         if all_skill_warnings:
             updates["skill_extraction_warnings"] = all_skill_warnings
+
+    # Populate D-12 confidence_factors & overall_confidence deterministically for Task 51+.
+    normalized_tech_models = [
+        NormalizedSkillFrequency.model_validate(item)
+        for item in (updates.get("normalized_skill_counts") or state.get("normalized_skill_counts") or ())
+    ]
+    raw_mode = state.get("analysis_mode")
+    effective_mode = (
+        raw_mode
+        if raw_mode in ("normal", "degraded_sparse", "degraded_zero")
+        else ("degraded_zero" if analysed_count == 0 else ("degraded_sparse" if analysed_count < 10 else "normal"))
+    )
+    confidence_bundle = evaluate_market_confidence(
+        filtered_postings=filtered_postings,
+        demand=demand_result.demand_stats,
+        compensation=comp_result.compensation_stats,
+        skills=normalized_tech_models,
+        extracted_skills=confidence_extracted_skills,
+        truncated_description_pct=demand_result.truncated_description_pct,
+        analysis_mode=effective_mode,
+        degraded_mode=bool(state.get("degraded_mode", False)),
+    )
+    updates["confidence_factors"] = confidence_bundle.confidence_factors.model_dump()
+    updates["overall_confidence"] = confidence_bundle.overall_confidence
 
     all_warnings = [*comp_result.warnings]
     if all_warnings:
