@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 
 from pydantic import ValidationError
@@ -25,6 +25,7 @@ from talent_scout.schemas.brief import (
     SearchExpansion,
     TalentMarketBrief,
 )
+from talent_scout.schemas.posting import PostingRecord
 
 
 def _valid_brief_payload() -> dict:
@@ -305,3 +306,79 @@ def test_confidence_factors_contract() -> None:
             description_truncated_pct=0.0,
             consistency_note="   ",
         )
+
+
+def test_task64_analytics_run_notes_search_expansion_and_posting_datetime_contracts() -> None:
+    # CompensationStats quartile order and available > total invariants
+    with pytest.raises(ValidationError, match="p25_salary cannot exceed median_salary"):
+        CompensationStats(
+            total_postings_analysed=10,
+            p25_salary=150000.0,
+            median_salary=100000.0,
+            p75_salary=200000.0,
+            salary_basis_note="Invalid order",
+        )
+    with pytest.raises(ValidationError, match="median_salary cannot exceed p75_salary"):
+        CompensationStats(
+            total_postings_analysed=10,
+            p25_salary=80000.0,
+            median_salary=220000.0,
+            p75_salary=200000.0,
+            salary_basis_note="Invalid order",
+        )
+    with pytest.raises(ValidationError, match="salary_available_count cannot exceed"):
+        CompensationStats(
+            total_postings_analysed=5,
+            salary_available_count=6,
+            salary_basis_note="Invalid count",
+        )
+
+    # NormalizedSkillFrequency blank name & variant deduplication
+    freq = NormalizedSkillFrequency(
+        skill_name="  Python ",
+        merged_variants=[" Python ", "python3", "Python", "   "],
+        posting_count=3,
+        posting_share_pct=30.0,
+    )
+    assert freq.skill_name == "Python"
+    assert freq.merged_variants == ["Python", "python3"]
+    with pytest.raises(ValidationError):
+        NormalizedSkillFrequency(skill_name="   ", posting_count=1, posting_share_pct=10.0)
+
+    # EmployerCount blank employer
+    with pytest.raises(ValidationError):
+        EmployerCount(employer="   ", posting_count=1, share_pct=10.0)
+
+    # RunNotes empty attribution / summary
+    notes = RunNotes(
+        postings_analysed_summary="Analysed: 10.",
+        data_source_attribution=DEFAULT_ADZUNA_ATTRIBUTION,
+    )
+    assert "Adzuna" in notes.data_source_attribution
+    with pytest.raises(ValidationError):
+        RunNotes(postings_analysed_summary="Analysed: 10.", data_source_attribution="   ")
+
+    # SearchExpansion attempt bounds (0..2) and non-negative results_returned
+    with pytest.raises(ValidationError):
+        SearchExpansion(attempt=-1, query="data analyst", location_filter="Bengaluru", results_returned=0)
+    with pytest.raises(ValidationError):
+        SearchExpansion(attempt=3, query="data analyst", location_filter="Bengaluru", results_returned=0)
+    with pytest.raises(ValidationError):
+        SearchExpansion(attempt=0, query="data analyst", location_filter="Bengaluru", results_returned=-1)
+
+    # PostingRecord naive and non-UTC timezone-aware datetimes normalize to UTC
+    naive_rec = PostingRecord(
+        posting_id="p-naive",
+        title="Data Analyst",
+        created_at=datetime(2026, 12, 13, 10, 30, 0),
+    )
+    assert naive_rec.created_at == datetime(2026, 12, 13, 10, 30, 0, tzinfo=timezone.utc)
+
+    ist = timezone(timedelta(hours=5, minutes=30))
+    aware_rec = PostingRecord(
+        posting_id="p-ist",
+        title="Data Analyst",
+        created_at=datetime(2026, 12, 13, 10, 30, 0, tzinfo=ist),
+    )
+    assert aware_rec.created_at == datetime(2026, 12, 13, 5, 0, 0, tzinfo=timezone.utc)
+

@@ -291,3 +291,29 @@ def test_graph_integration_fetch_to_post_filter_with_bangalore_fixture() -> None
     assert final_state["is_sufficient_postings"] is True
     assert final_state["analysis_mode"] == "normal"
     assert final_state["run_status"] == "completed"
+
+
+def test_task64_dedup_unpatterned_keys_combined_counts_and_blank_id_identity() -> None:
+    # Unpatterned retrieval keys sort deterministically after r<n>_q<n>_p<n> keys.
+    batches = {
+        "custom_z": [{"posting_id": "cz", "title": "Data Analyst"}],
+        "custom_a": [{"posting_id": "ca", "title": "Data Analyst"}],
+        "r0_q0_p1": [{"posting_id": "r0", "title": "Data Analyst"}],
+    }
+    flattened = flatten_retrieval_batches(batches)
+    assert [p["posting_id"] for p in flattened] == ["r0", "ca", "cz"]
+
+    # Combined ID + identity duplicates + blank posting_id whitespace/case normalization
+    records = [
+        {"posting_id": "p-1", "title": "Data Analyst", "company": "Acme Corp", "location_display": "Bengaluru"},
+        {"posting_id": "p-1", "title": "Data Analyst", "company": "Acme Corp", "location_display": "Bengaluru"},
+        {"posting_id": "", "title": "  data   analyst ", "company": "ACME CORP", "location_display": "bengaluru"},
+        {"posting_id": "", "title": "Data Analyst", "company": None, "location_display": "Bengaluru"},
+        {"posting_id": "", "title": "Data Analyst", "company": None, "location_display": "Bengaluru"},
+    ]
+    dedup = deduplicate_postings(records)
+    assert dedup.id_duplicates_count == 1
+    assert dedup.identity_duplicates_count == 1
+    assert dedup.duplicates_removed_count == dedup.id_duplicates_count + dedup.identity_duplicates_count == 2
+    assert len(dedup.deduped_postings) == 3
+

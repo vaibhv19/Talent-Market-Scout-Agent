@@ -175,3 +175,52 @@ def test_enforces_posting_count_upper_bound_and_zero_postings() -> None:
             [("p-1", ["SQL"]), ("p-2", ["Python"])],
             total_postings_analysed=1,
         )
+
+
+def test_task64_non_string_punctuation_nested_brackets_dup_merge_and_empty_promotion() -> None:
+    # Non-string, blank/punctuation-only, and nested bracket stripping
+    assert classify_skill_mention(123) == (None, "empty", "Ignored non-string skill mention.")  # type: ignore[arg-type]
+    assert classify_skill_mention("   ") == (None, "empty", None)
+    assert classify_skill_mention("---") == (None, "empty", None)
+    assert classify_skill_mention("••") == (None, "empty", None)
+    assert classify_skill_mention("[(SQL)]") == ("SQL", "technical", None)
+    assert classify_skill_mention('("Power BI")') == ("Power BI", "technical", None)
+    assert classify_skill_mention("['Python']") == ("Python", "technical", None)
+
+    # reject_duplicate_posting_ids=False merges duplicate records on arrival with warning
+    merged_res = count_normalized_skills(
+        [
+            ("p-1", ["SQL", "---", 42]),  # type: ignore[list-item]
+            ("p-1", ["Python"]),
+        ],
+        total_postings_analysed=1,
+        reject_duplicate_posting_ids=False,
+    )
+    assert {s.skill_name: s.posting_count for s in merged_res.skills} == {"Python": 1, "SQL": 1}
+    assert any("Duplicate skill extraction records merged" in w for w in merged_res.warnings)
+    assert any("Ignored non-string skill mention" in w for w in merged_res.warnings)
+
+    # empty_description with non-empty merged raw_skills promotes to partial
+    promoted, _ = merge_skill_extraction_batches(
+        [
+            [
+                PostingSkillExtraction(
+                    posting_id="p-empty",
+                    raw_skills=[],
+                    extraction_status="empty_description",
+                    extraction_warning="No description",
+                )
+            ],
+            [
+                PostingSkillExtraction(
+                    posting_id="p-empty",
+                    raw_skills=["SQL"],
+                    extraction_status="empty_description",
+                )
+            ],
+        ]
+    )
+    assert len(promoted) == 1
+    assert promoted[0].extraction_status == "partial"
+    assert promoted[0].extraction_warning is None
+

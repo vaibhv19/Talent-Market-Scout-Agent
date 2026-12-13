@@ -176,3 +176,18 @@ def test_route_after_post_filter_covers_all_destinations_and_defensive_errors() 
                 "filtered_postings": "not-a-list",
             }  # type: ignore[arg-type]
         )
+
+
+def test_task64_assess_sufficiency_invalid_retry_and_early_stop_zero() -> None:
+    with pytest.raises(ValueError, match="retry_count"):
+        assess_postings_sufficiency(filtered_count=5, retry_count=True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="retry_count"):
+        assess_postings_sufficiency(filtered_count=5, retry_count=-1)
+
+    early_zero = assess_postings_sufficiency(filtered_count=0, retry_count=0, can_broaden=False)
+    assert early_zero.is_sufficient is False
+    assert early_zero.next_action == "degraded_zero"
+    assert early_zero.analysis_mode == "degraded_zero"
+    assert early_zero.degraded_mode is True
+    assert "early broadening stop" in (early_zero.insufficiency_reason or "")
+

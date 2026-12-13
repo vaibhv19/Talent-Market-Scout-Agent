@@ -316,3 +316,129 @@ def test_coherent_below_25_skills_drive_medium_skill_confidence_without_llm() ->
         == "MEDIUM"
     )
     assert bundle.skills_confidence == "LOW"  # 4 < 10 supporting safeguard
+
+
+def test_task64_skill_and_compensation_consistency_boundaries_and_high_override() -> None:
+    # Skill >=50% degrades from strong -> moderate on moderate truncation [70, 90) or extraction caveat.
+    assert (
+        classify_skill_consistency(55.0, usable_postings_count=20, description_truncated_pct=70.0)
+        == "moderate"
+    )
+    assert (
+        classify_skill_consistency(55.0, usable_postings_count=20, has_material_extraction_caveat=True)
+        == "moderate"
+    )
+    assert (
+        classify_skill_consistency(80.0, usable_postings_count=20, description_truncated_pct=90.0)
+        == "weak"
+    )
+
+    # Compensation exact 0.50 (strong), 1.00 (moderate), >1.00 (weak), negative median, zero bounds, p75 < p25.
+    assert classify_compensation_consistency(75.0, 100.0, 125.0) == "strong"  # 50/100 == 0.50
+    assert classify_compensation_consistency(50.0, 100.0, 150.0) == "moderate"  # 100/100 == 1.00
+    assert classify_compensation_consistency(49.0, 100.0, 150.0) == "weak"  # 101/100 == 1.01
+    assert classify_compensation_consistency(-20.0, -10.0, -5.0) == "weak"
+    assert classify_compensation_consistency(0.0, 0.0, 0.0) == "weak"
+    assert classify_compensation_consistency(120.0, 100.0, 110.0) == "weak"
+
+    # Overall confidence: 3 HIGH core dimensions capped to MEDIUM when <50% of all_insight_tags are HIGH.
+    assert (
+        derive_overall_confidence(
+            analysed_count=35,
+            degraded_mode=False,
+            demand_tags=["HIGH"],
+            compensation_tags=["HIGH"],
+            skills_tags=["HIGH"],
+            all_insight_tags=["HIGH", "MEDIUM", "MEDIUM"],
+        )
+        == "MEDIUM"
+    )
+
+
+def test_task64_deterministic_insights_missing_employer_and_salary_fallback_branches() -> None:
+    postings = [
+        {
+            "posting_id": f"fb-{i}",
+            "title": "Data Analyst",
+            "company": None,
+            "redirect_url": f"https://www.adzuna.in/details/fb-{i}",
+        }
+        for i in range(1, 5)
+    ]
+
+    # 1. Missing employers + single-bound disclosed without verified closed-range benchmark
+    bundle_disclosed_unverified = evaluate_market_confidence(
+        filtered_postings=postings,
+        demand=DemandStats(analysed_postings_count=4, missing_company_count=4, top_employers=[]),
+        compensation=CompensationStats(
+            total_postings_analysed=4,
+            salary_available_count=2,
+            disclosed_salary_count=2,
+            salary_period="unknown",
+            salary_basis_note="Single-bound only",
+        ),
+        skills=[],
+        analysis_mode="degraded_sparse",
+    )
+    ins_1 = build_deterministic_insights(
+        role="Data Analyst",
+        location="Indore",
+        filtered_postings=postings,
+        demand=DemandStats(analysed_postings_count=4, missing_company_count=4, top_employers=[]),
+        compensation=CompensationStats(
+            total_postings_analysed=4,
+            salary_available_count=2,
+            disclosed_salary_count=2,
+            salary_period="unknown",
+            salary_basis_note="Single-bound only",
+        ),
+        skills=[],
+        confidence_bundle=bundle_disclosed_unverified,
+        analysis_mode="degraded_sparse",
+    )
+    assert "employer company names were omitted" in ins_1[0].finding.lower()
+    assert "prevent verified median/iqr benchmarking" in ins_1[1].finding.lower()
+    assert ins_1[1].supporting_postings_count == 2
+
+    # 2. Predicted-only compensation branch
+    comp_pred = CompensationStats(
+        total_postings_analysed=4,
+        salary_available_count=3,
+        disclosed_salary_count=0,
+        predicted_salary_count=3,
+        predicted_share_pct=75.0,
+        salary_period="unknown",
+        salary_basis_note="Predicted only",
+    )
+    ins_2 = build_deterministic_insights(
+        role="Data Analyst",
+        location="Indore",
+        filtered_postings=postings,
+        demand=DemandStats(analysed_postings_count=4, top_employers=[]),
+        compensation=comp_pred,
+        skills=[],
+        confidence_bundle=bundle_disclosed_unverified,
+        analysis_mode="degraded_sparse",
+    )
+    assert "adzuna-predicted estimates excluded" in ins_2[1].finding.lower()
+    assert ins_2[1].supporting_postings_count == 3
+
+    # 3. No salary data branch
+    comp_none = CompensationStats(
+        total_postings_analysed=4,
+        salary_period="unknown",
+        salary_basis_note="No salary data",
+    )
+    ins_3 = build_deterministic_insights(
+        role="Data Analyst",
+        location="Indore",
+        filtered_postings=postings,
+        demand=DemandStats(analysed_postings_count=4, top_employers=[]),
+        compensation=comp_none,
+        skills=[],
+        confidence_bundle=bundle_disclosed_unverified,
+        analysis_mode="degraded_sparse",
+    )
+    assert "none of the 4 analysed postings disclose numeric compensation data" in ins_3[1].finding.lower()
+    assert ins_3[1].supporting_postings_count == 4
+

@@ -471,3 +471,50 @@ def test_task61_all_periods_invalid_bounds_invalid_fx_and_mixed_currency_isolati
     assert any("cross-currency pooling" in w for w in mixed.warnings)
     assert math.isclose(mixed.compensation_stats.disclosure_pct, 100.0)
 
+
+def test_task64_target_period_monthly_hourly_missing_currency_and_validation_errors() -> None:
+    # Target periods: monthly & hourly conversion from annual disclosed closed ranges
+    # Midpoint $124,800/yr -> $10,400/mo, $60/hr
+    annual_posting = [
+        {
+            "posting_id": "t-1",
+            "salary_min": 104000,
+            "salary_max": 145600,
+            "salary_is_predicted": False,
+            "salary_currency": "USD",
+            "salary_period": "annual",
+        }
+    ]
+    monthly = analyze_compensation(annual_posting, reporting_currency="USD", target_period="monthly")
+    assert monthly.compensation_stats.salary_period == "monthly"
+    assert monthly.compensation_stats.median_salary == 10400.0
+
+    hourly = analyze_compensation(annual_posting, reporting_currency="USD", target_period="hourly")
+    assert hourly.compensation_stats.salary_period == "hourly"
+    assert hourly.compensation_stats.median_salary == 60.0
+
+    # Disclosed closed-range record missing both salary_currency and inferred_currency
+    missing_cur = analyze_compensation(
+        [
+            {
+                "posting_id": "no-fx",
+                "salary_min": 100000,
+                "salary_max": 120000,
+                "salary_is_predicted": False,
+                "salary_period": "annual",
+            }
+        ]
+    )
+    assert missing_cur.compensation_stats.median_salary is None
+    assert missing_cur.currency_mismatch_excluded_count == 1
+    assert any("without resolved currency" in w for w in missing_cur.warnings)
+
+    # Validation guards
+    with pytest.raises(ValueError, match="Unsupported target_period"):
+        normalize_posting_salary("x", 10, 20, False, "USD", None, "annual", target_period="weekly")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="Invalid reporting_currency"):
+        aggregate_compensation([], total_postings_analysed=0, reporting_currency="XYZ")
+    with pytest.raises(ValueError, match="total_postings_analysed"):
+        aggregate_compensation([], total_postings_analysed=-1)
+
+

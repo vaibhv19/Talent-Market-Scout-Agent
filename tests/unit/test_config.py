@@ -246,3 +246,34 @@ def test_special_codes_available_only_when_explicitly_included() -> None:
     assert "XXX" not in ISO_4217_CIRCULATING_CODES
     assert "XAU" in ISO_4217_PRECIOUS_METAL_CODES
     assert "XDR" in ISO_4217_SUPRANATIONAL_AND_UNIT_CODES
+
+
+def test_task64_config_blank_fallbacks_nonexistent_dotenv_and_non_string_currency(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from pydantic import SecretStr, ValidationError
+
+    from talent_scout.config import Settings
+
+    _set_valid_dummy_env(monkeypatch)
+    monkeypatch.setenv("GEMINI_MODEL", "   ")
+    monkeypatch.setenv("APP_ENV", "\t")
+    monkeypatch.setenv("LOG_LEVEL", "")
+
+    settings = load_settings(env_file=tmp_path / "missing.env", load_dotenv_file=False)
+    assert settings.gemini_model == DEFAULT_GEMINI_MODEL
+    assert settings.app_env == "development"
+    assert settings.log_level == "INFO"
+
+    with pytest.raises(ValidationError):
+        Settings(
+            adzuna_app_id=SecretStr("id-1"),
+            adzuna_app_key=SecretStr("key-1"),
+            gemini_api_key=SecretStr("gem-1"),
+            gemini_model="   ",
+        )
+
+    assert is_verified_iso_currency(123) is False  # type: ignore[arg-type]
+    assert classify_iso_currency(123) == "invalid"  # type: ignore[arg-type]
+
