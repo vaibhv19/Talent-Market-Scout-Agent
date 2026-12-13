@@ -338,15 +338,20 @@ def decide_next_retrieval_step(
 
 ## 10. Open Decisions & Confirmed Baseline Summary
 
-### 10.1 Confirmed Decisions (From Existing Specifications)
+### 10.1 Confirmed Decisions (From Existing Specifications & Approved Policy)
 - Hard maximum of **2 broadening retries** (`FR-12`).
 - Deduplication (`FR-09`) and relevance filtering (`FR-10`) must execute **before** sufficiency evaluation (`FR-11`).
 - Adzuna `api_total_count` is never treated as analysed posting volume (`PRD` §9.3 #6).
 - `raw_retrieval_batches` accumulates idempotently by `retrieval_key` so cross-retry overlaps are counted accurately in `duplicates_removed_count` (`STATE_SCHEMA` §4.2).
 - `degraded_sparse` (`>0`) vs. `degraded_zero` (`0`) both enforce `LOW` confidence (`CONFIDENCE_THRESHOLDS` §4.8) and follow `HIRING_OUTLOOK_RULES.md` §7.
+- **Single-page fetch policy per attempt (`Decision D-04 — RESOLVED: User approved, Option A`):** `SearchPlan.target_posting_count=50` and `SearchPlan.results_per_page=50` with a strict maximum of **`1` page per retrieval attempt** and **no automatic pagination**; additional retrieval occurs only through explicitly bounded search broadening (max 2 retries) to protect Adzuna quota (`~22` remaining calls).
+- **Broadening hierarchy, synonym strategy & constraint parsing (`Decision D-09 — RESOLVED: User approved, Option A`):** Canonical purely deterministic implementation with **no Gemini fallback** and **no speculative location or role expansion**:
+  - `LOCATION_EXPANSION_HIERARCHY`: curated city/metro-to-region expansions strictly within the same `country_code`.
+  - `SAFE_ROLE_SYNONYMS`: curated safe role synonyms for `Retry 1`.
+  - `PARENT_DISCIPLINE_MAP`: curated same-discipline parent-role mappings for `Retry 2`.
+  - `EssentialConstraints`: deterministic constraint extraction and preservation across filtering and broadening.
+  - **Rationale & trade-offs:** Eliminates extra LLM latency/quota during broadening retries and preserves 100% deterministic offline testability; unlisted niche titles or smaller locations halt early cleanly rather than risking speculative broadening.
 
-### 10.2 Pending Calibration / Open Decisions
-1. **Sufficiency floor (`SUFFICIENCY_MIN_POSTINGS = 10` vs. higher):** Proposed `10` aligns with `CONFIDENCE_THRESHOLDS.md`'s `MEDIUM` floor and the ~22-call Adzuna budget; could be recalibrated after initial live sample runs if higher sample minimums (e.g., `15`–`20`) are desired and quota permits.
-2. **Single-page fetch policy per attempt (`Decision D-04 — RESOLVED: User approved, Option A`):** `SearchPlan.target_posting_count=50` and `SearchPlan.results_per_page=50` with a strict maximum of **`1` page per retrieval attempt** and **no automatic pagination**; additional retrieval occurs only through explicitly bounded search broadening (max 2 retries) to protect Adzuna quota (`~22` remaining calls).
-3. **Geographic expansion hierarchy & synonym source:** Exact city -> state/region lookup table vs. Gemini-generated regional parent within `country_code` (`PRD` §16.6), and static vs. LLM-generated title synonyms.
-4. **Essential-constraint extraction from free text:** Deterministic flags vs. LLM extraction from `HiringRequest.additional_requirements` into `EssentialConstraints`.
+### 10.2 Pending Calibration / Open Work
+1. **Sufficiency floor calibration (`SUFFICIENCY_MIN_POSTINGS = 10` vs. higher):** Proposed `10` aligns with `CONFIDENCE_THRESHOLDS.md`'s `MEDIUM` floor and the ~22-call Adzuna budget; remains subject to optional post-run calibration after initial live validation if higher sample minimums (e.g., `15`–`20`) are desired and quota permits.
+2. **Curated map coverage expansion (operational maintenance under `D-09 Option A`):** Additional verified city/synonym entries may be added to the static lookup tables over time based on observed sample markets without altering the deterministic architecture.
