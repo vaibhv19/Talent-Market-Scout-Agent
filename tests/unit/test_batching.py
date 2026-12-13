@@ -60,6 +60,18 @@ def test_split_postings_handles_zero_small_exact_200_and_over_200() -> None:
     assert exact_plan.total_batches == 1
     assert len(exact_plan.batches[0].postings) == 200
 
+    single_1 = _synthetic_postings(1)
+    single_plan = split_postings_into_batches(single_1)
+    assert single_plan.batch_mode_required is False
+    assert single_plan.total_batches == 1
+    assert [p.posting_id for p in single_plan.batches[0].postings] == ["post-0000"]
+
+    below_199 = _synthetic_postings(199)
+    plan_199 = split_postings_into_batches(below_199)
+    assert plan_199.batch_mode_required is False
+    assert plan_199.total_batches == 1
+    assert len(plan_199.batches[0].postings) == 199
+
     over_201 = _synthetic_postings(201)
     over_plan = split_postings_into_batches(over_201, batch_size=50)
     assert over_plan.batch_mode_required is True
@@ -67,6 +79,16 @@ def test_split_postings_handles_zero_small_exact_200_and_over_200() -> None:
     assert [len(b.postings) for b in over_plan.batches] == [50, 50, 50, 50, 1]
     reconstructed = [p.posting_id for b in over_plan.batches for p in b.postings]
     assert reconstructed == [p.posting_id for p in over_201]
+    assert len(set(reconstructed)) == 201
+
+    complete_250 = _synthetic_postings(250)
+    plan_250 = split_postings_into_batches(complete_250, batch_size=50)
+    assert plan_250.batch_mode_required is True
+    assert plan_250.total_batches == 5
+    assert [len(b.postings) for b in plan_250.batches] == [50, 50, 50, 50, 50]
+    assert [p.posting_id for b in plan_250.batches for p in b.postings] == [
+        p.posting_id for p in complete_250
+    ]
 
     large_455 = _synthetic_postings(455)
     large_plan = split_postings_into_batches(large_455, batch_size=100)

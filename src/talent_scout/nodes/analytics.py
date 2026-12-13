@@ -76,16 +76,19 @@ def analytics_node(state: AgentState) -> dict[str, object]:
     }
 
     extracted_skills = list(state.get("extracted_posting_skills") or ())
+    confidence_extracted_skills = extracted_skills
     if state.get("analysis_mode") == "degraded_zero" or analysed_count == 0:
         updates["normalized_skill_counts"] = []
         updates["normalized_soft_skill_counts"] = []
         updates["skill_variant_merges"] = {}
+        confidence_extracted_skills = []
     elif extracted_skills:
         valid_ids = {pid for p in filtered_postings if (pid := _extract_posting_id(p))}
         merged_extractions, merge_warnings = merge_skill_extraction_batches(
             [extracted_skills],
             valid_posting_ids=valid_ids,
         )
+        confidence_extracted_skills = merged_extractions
         skill_result = count_normalized_skills(
             merged_extractions,
             total_postings_analysed=analysed_count,
@@ -116,7 +119,7 @@ def analytics_node(state: AgentState) -> dict[str, object]:
         demand=demand_result.demand_stats,
         compensation=comp_result.compensation_stats,
         skills=normalized_tech_models,
-        extracted_skills=extracted_skills,
+        extracted_skills=confidence_extracted_skills,
         truncated_description_pct=demand_result.truncated_description_pct,
         analysis_mode=effective_mode,
         degraded_mode=bool(state.get("degraded_mode", False)),
