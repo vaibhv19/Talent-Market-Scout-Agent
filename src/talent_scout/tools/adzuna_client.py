@@ -765,14 +765,17 @@ class AdzunaClient:
 
     @property
     def timeout_seconds(self) -> float:
+        """Return the configured per-request HTTP timeout in seconds."""
         return self._timeout_seconds
 
     @property
     def base_url(self) -> str:
+        """Return the configured Adzuna Jobs API base URL."""
         return self._base_url
 
     @property
     def retry_policy(self) -> RetryPolicy:
+        """Return the active retry policy governing transient Adzuna failures."""
         return self._retry_policy
 
     def _secrets(self) -> tuple[str, ...]:

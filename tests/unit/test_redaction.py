@@ -113,3 +113,24 @@ def test_secret_redacting_filter_update_secrets_and_dict_args() -> None:
     assert log_filter.filter(record_tuple) is True
     assert record_tuple.args == (REDACTED_PLACEHOLDER, 503)
     assert "new_secret_222" not in record_tuple.getMessage()
+
+
+def test_redaction_formatting_and_idempotency_cases() -> None:
+    assert redact_secrets("token=abc123", ["abc123"]) == "token=[REDACTED]"
+    assert redact_secrets("token=[REDACTED]") == "token=[REDACTED]"
+    assert (
+        redact_secrets("Authorization: Bearer mytoken999", ["mytoken999"])
+        == "Authorization: [REDACTED]"
+    )
+    assert redact_secrets("Authorization: Bearer mytoken999") == "Authorization: [REDACTED]"
+    assert redact_secrets("Authorization: [REDACTED]") == "Authorization: [REDACTED]"
+    assert (
+        redact_secrets("https://x?app_key=secret123&what=sql", ["secret123"])
+        == "https://x?app_key=[REDACTED]&what=sql"
+    )
+    assert (
+        redact_secrets("GEMINI_API_KEY='gem_secret_1'", ["gem_secret_1"])
+        == "GEMINI_API_KEY='[REDACTED]'"
+    )
+    # Partial prefix match must still redact the remaining suffix.
+    assert redact_secrets("token=abc123_extra", ["abc123"]) == "token=[REDACTED]"

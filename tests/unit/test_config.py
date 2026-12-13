@@ -29,7 +29,6 @@ from talent_scout.utils import (
     REDACTED_PLACEHOLDER,
     SecretRedactingFilter,
     redact_exception,
-    redact_secrets,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

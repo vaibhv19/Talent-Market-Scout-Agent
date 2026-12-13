@@ -14,6 +14,7 @@ from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import StateSnapshot
 
 from talent_scout.graph import (
     compile_graph,
@@ -128,7 +129,7 @@ class TalentMarketScoutRunner:
         final_state = resume_clarification(self.graph, resume_payload, thread_id=thread_id)
         return _parse_execution_outcome(thread_id, final_state)
 
-    def inspect_state(self, *, thread_id: str) -> Any:
+    def inspect_state(self, *, thread_id: str) -> StateSnapshot:
         """Return the latest ``StateSnapshot`` for ``thread_id``."""
         return get_thread_state(self.graph, thread_id=thread_id)
 

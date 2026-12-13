@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from talent_scout.prompts.skill_extraction import build_skill_extraction_messages
 from talent_scout.schemas.skills import BatchSkillExtraction, PostingSkillExtraction
