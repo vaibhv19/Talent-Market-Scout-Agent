@@ -5,6 +5,8 @@ Aligned with ``docs/DATA_CONTRACTS.md`` §2E and ``docs/STATE_SCHEMA.md``.
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -37,3 +39,38 @@ class NormalizedSkillFrequency(BaseModel):
                 seen.add(stripped)
                 cleaned.append(stripped)
         return cleaned
+
+
+class EmployerCount(BaseModel):
+    """Frequency and share of analysed postings for one normalized employer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    employer: str = Field(..., min_length=1)
+    posting_count: int = Field(..., ge=1)
+    share_pct: float = Field(..., ge=0.0, le=100.0)
+
+    @field_validator("employer")
+    @classmethod
+    def _validate_non_blank_employer(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("employer must not be empty or whitespace.")
+        return cleaned
+
+
+class DemandStats(BaseModel):
+    """Deterministic demand, volume, recency, and top-employer metrics (`NFR-02`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    api_total_count: int | None = Field(default=None, ge=0)
+    raw_retrieved_count: int = Field(default=0, ge=0)
+    duplicates_removed_count: int = Field(default=0, ge=0)
+    irrelevant_removed_count: int = Field(default=0, ge=0)
+    analysed_postings_count: int = Field(default=0, ge=0)
+    oldest_posting_at: datetime | None = Field(default=None)
+    newest_posting_at: datetime | None = Field(default=None)
+    recent_postings_share_pct: float | None = Field(default=None, ge=0.0, le=100.0)
+    top_employers: list[EmployerCount] = Field(default_factory=list)
+    missing_company_count: int = Field(default=0, ge=0)

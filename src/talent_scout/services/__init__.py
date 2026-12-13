@@ -29,6 +29,13 @@ from talent_scout.services.dedup import (
     deduplicate_postings,
     flatten_retrieval_batches,
 )
+from talent_scout.services.demand_analytics import (
+    DEFAULT_RECENCY_WINDOW_DAYS,
+    DEFAULT_TOP_EMPLOYERS_LIMIT,
+    DemandAnalysisResult,
+    compute_demand_stats,
+    compute_truncation_metrics,
+)
 from talent_scout.services.filtering import (
     EssentialConstraints,
     FilteredOutPosting,
@@ -84,7 +91,10 @@ __all__ = [
     "DEFAULT_EXTRACTION_BATCH_SIZE",
     "DEFAULT_GEMINI_MAX_RETRIES",
     "DEFAULT_GEMINI_TIMEOUT_SECONDS",
+    "DEFAULT_RECENCY_WINDOW_DAYS",
+    "DEFAULT_TOP_EMPLOYERS_LIMIT",
     "DeduplicationResult",
+    "DemandAnalysisResult",
     "EXACT_SKILL_ALIASES",
     "EssentialConstraints",
     "ExtractionBatchRoute",
@@ -116,6 +126,8 @@ __all__ = [
     "bind_adzuna_tool_to_model",
     "classify_skill_mention",
     "collect_executed_query_signatures",
+    "compute_demand_stats",
+    "compute_truncation_metrics",
     "count_normalized_skills",
     "create_bound_adzuna_model",
     "create_gemini_chat_model",
